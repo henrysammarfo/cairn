@@ -1,24 +1,22 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import {
-  Kit,
-  Networks,
-  createMemoryStorage,
-  type ISupportedWallet,
-  type ModuleInterface,
-} from "@stellar-wallets-kit/core";
-import { VarialModule, VARIAL_ID } from "@stellar-wallets-kit/modules/wallets/varial";
-import { xBullModule, XBULL_ID } from "@stellar-wallets-kit/modules/wallets/xbull";
-import { AlbedoModule, ALBEDO_ID } from "@stellar-wallets-kit/modules/wallets/albedo";
-import { RabetModule, RABET_ID } from "@stellar-wallets-kit/modules/wallets/rabet";
-import { LobstrModule, LOBSTR_ID } from "@stellar-wallets-kit/modules/wallets/lobstr";
-import { HanaModule, HANA_ID } from "@stellar-wallets-kit/modules/wallets/hana";
-import { ScopulyModule, SCOPULY_ID } from "@stellar-wallets-kit/modules/wallets/scopuly";
-import { HotWalletModule, HOTWALLET_ID } from "@stellar-wallets-kit/modules/wallets/hotwallet";
-import { KleverModule, KLEVER_ID } from "@stellar-wallets-kit/modules/wallets/klever";
-import { OneKeyModule, ONEKEY_ID } from "@stellar-wallets-kit/modules/wallets/onekey";
-import { BitgetModule, BITGET_WALLET_ID } from "@stellar-wallets-kit/modules/wallets/bitget";
+import type { Kit, ISupportedWallet } from "@stellar-wallets-kit/core";
 import { api, type AccountInfo } from "./api";
 import { plainError } from "../components/Toast";
+
+// Stellar Wallets Kit V3 wallet IDs (same values the modules export).
+// Declared locally so the kit itself is only downloaded when a wallet is actually used.
+const VARIAL_ID = "varial";
+const XBULL_ID = "xbull";
+const ALBEDO_ID = "albedo";
+const RABET_ID = "rabet";
+const LOBSTR_ID = "lobstr";
+const HANA_ID = "hana";
+const SCOPULY_ID = "scopuly";
+const HOTWALLET_ID = "hot-wallet";
+const KLEVER_ID = "klever";
+const ONEKEY_ID = "onekey";
+const BITGET_WALLET_ID = "BitgetWallet";
+const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
 
 export interface DetectedWallet {
   id: string;
@@ -55,39 +53,59 @@ const WALLET_CATALOG: WalletMeta[] = [
 ];
 
 let kitInstance: Kit | null = null;
+let kitLoading: Promise<Kit> | null = null;
 let activeWalletId: string | null = null;
 let activeAddress: string | null = null;
 
-function createModules(): ModuleInterface[] {
-  return [
-    new VarialModule(),
-    new xBullModule(),
-    new AlbedoModule(),
-    new RabetModule(),
-    new LobstrModule(),
-    new HanaModule(),
-    new ScopulyModule(),
-    new HotWalletModule(),
-    new KleverModule(),
-    new OneKeyModule(),
-    new BitgetModule(),
-  ];
-}
-
 /**
- * Lazily creates a 100% memory-only Stellar Wallets Kit V3 instance.
- * Never sets a storageNamespace and explicitly injects createMemoryStorage()
- * so zero browser storage is ever touched.
+ * Lazily downloads Stellar Wallets Kit V3 and creates a 100% memory-only instance.
+ * The kit is not part of the landing page bundle; it loads when a wallet is
+ * detected, connected, or asked to sign. Never sets a storageNamespace and
+ * explicitly injects createMemoryStorage() so zero browser storage is ever touched.
  */
-export function getWalletKit(): Kit {
-  if (!kitInstance) {
-    kitInstance = new Kit({
-      network: Networks.TESTNET,
-      storage: createMemoryStorage(),
-      modules: createModules(),
+export function getWalletKit(): Promise<Kit> {
+  if (kitInstance) return Promise.resolve(kitInstance);
+  if (!kitLoading) {
+    kitLoading = (async () => {
+      const [core, varial, xbull, albedo, rabet, lobstr, hana, scopuly, hotwallet, klever, onekey, bitget] =
+        await Promise.all([
+          import("@stellar-wallets-kit/core"),
+          import("@stellar-wallets-kit/modules/wallets/varial"),
+          import("@stellar-wallets-kit/modules/wallets/xbull"),
+          import("@stellar-wallets-kit/modules/wallets/albedo"),
+          import("@stellar-wallets-kit/modules/wallets/rabet"),
+          import("@stellar-wallets-kit/modules/wallets/lobstr"),
+          import("@stellar-wallets-kit/modules/wallets/hana"),
+          import("@stellar-wallets-kit/modules/wallets/scopuly"),
+          import("@stellar-wallets-kit/modules/wallets/hotwallet"),
+          import("@stellar-wallets-kit/modules/wallets/klever"),
+          import("@stellar-wallets-kit/modules/wallets/onekey"),
+          import("@stellar-wallets-kit/modules/wallets/bitget"),
+        ]);
+      kitInstance = new core.Kit({
+        network: core.Networks.TESTNET,
+        storage: core.createMemoryStorage(),
+        modules: [
+          new varial.VarialModule(),
+          new xbull.xBullModule(),
+          new albedo.AlbedoModule(),
+          new rabet.RabetModule(),
+          new lobstr.LobstrModule(),
+          new hana.HanaModule(),
+          new scopuly.ScopulyModule(),
+          new hotwallet.HotWalletModule(),
+          new klever.KleverModule(),
+          new onekey.OneKeyModule(),
+          new bitget.BitgetModule(),
+        ],
+      });
+      return kitInstance;
+    })().catch((err) => {
+      kitLoading = null;
+      throw err;
     });
   }
-  return kitInstance;
+  return kitLoading;
 }
 
 /**
@@ -127,7 +145,7 @@ export function hasInjectedExtension(id: string): boolean {
 const WEB_SIGNERS = new Set<string>([ALBEDO_ID, HOTWALLET_ID, SCOPULY_ID, XBULL_ID]);
 
 export async function detectInstalledWallets(): Promise<DetectedWallet[]> {
-  const kit = getWalletKit();
+  const kit = await getWalletKit();
   let supported: ISupportedWallet[] = [];
   try {
     supported = await kit.refreshSupportedWallets();
@@ -177,13 +195,13 @@ export async function signTransactionWithActiveWallet(
   xdr: string,
   walletAddress: string
 ): Promise<string> {
-  const kit = getWalletKit();
+  const kit = await getWalletKit();
   if (!activeWalletId) {
     throw new Error("Connect a Stellar wallet first to sign this transaction.");
   }
   kit.setWallet(activeWalletId);
   const res = await kit.signTransaction(xdr, {
-    networkPassphrase: Networks.TESTNET,
+    networkPassphrase: TESTNET_PASSPHRASE,
     address: walletAddress,
   });
   if (!res?.signedTxXdr) {
@@ -197,7 +215,7 @@ export async function connectWalletAndSignIn(walletId: string): Promise<{
   walletId: string;
   walletName: string;
 }> {
-  const kit = getWalletKit();
+  const kit = await getWalletKit();
   kit.setWallet(walletId);
 
   const addrRes = await kit.fetchAddress();
@@ -217,7 +235,7 @@ export async function connectWalletAndSignIn(walletId: string): Promise<{
 
   const signViaTransaction = async () => {
     const txRes = await kit.signTransaction(transactionXdr, {
-      networkPassphrase: Networks.TESTNET,
+      networkPassphrase: TESTNET_PASSPHRASE,
       address: walletAddress,
     });
     const signedTxXdr = txRes?.signedTxXdr;
@@ -233,7 +251,7 @@ export async function connectWalletAndSignIn(walletId: string): Promise<{
   } else {
     try {
       const signed = await kit.signMessage(message, {
-        networkPassphrase: Networks.TESTNET,
+        networkPassphrase: TESTNET_PASSPHRASE,
         address: walletAddress,
       });
       const signature = signed?.signedMessage;

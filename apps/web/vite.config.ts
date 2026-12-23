@@ -10,10 +10,17 @@ export default defineConfig({
     },
   },
   build: {
+    // Transpile newer syntax for Safari/WebKit 15+. BigInt stays native (supported by both).
+    target: ["es2020", "safari15"],
     chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // Keep Vite's dynamic-import preload helper in the always-loaded React chunk so the
+          // entry never statically pulls the heavy Stellar SDK chunk just for this helper.
+          if (id.includes("preload-helper")) {
+            return "react-vendor";
+          }
           if (id.includes("node_modules/react") || id.includes("node_modules/react-dom") || id.includes("node_modules/react-router")) {
             return "react-vendor";
           }

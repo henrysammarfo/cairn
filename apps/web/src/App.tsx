@@ -1,32 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { LandingPage } from "./pages/LandingPage";
-import { AppWorkspace } from "./pages/AppWorkspace";
-import { DocsPortal } from "./pages/DocsPortal";
-import {
-  ArchitecturePage,
-  ChangelogPage,
-  NotFoundPage,
-  PricingPage,
-  PrivacyPage,
-  SecurityPage,
-  TermsPage,
-} from "./pages/MarketingPages";
+// Route-level code splitting: the landing page no longer downloads the Stellar SDK,
+// wallet kit, or docs content. Each route chunk loads on navigation.
+const AppWorkspace = lazy(() => import("./pages/AppWorkspace").then((m) => ({ default: m.AppWorkspace })));
+const DocsPortal = lazy(() => import("./pages/DocsPortal").then((m) => ({ default: m.DocsPortal })));
+const ArchitecturePage = lazy(() => import("./pages/MarketingPages").then((m) => ({ default: m.ArchitecturePage })));
+const SecurityPage = lazy(() => import("./pages/MarketingPages").then((m) => ({ default: m.SecurityPage })));
+const PricingPage = lazy(() => import("./pages/MarketingPages").then((m) => ({ default: m.PricingPage })));
+const ChangelogPage = lazy(() => import("./pages/MarketingPages").then((m) => ({ default: m.ChangelogPage })));
+const PrivacyPage = lazy(() => import("./pages/MarketingPages").then((m) => ({ default: m.PrivacyPage })));
+const TermsPage = lazy(() => import("./pages/MarketingPages").then((m) => ({ default: m.TermsPage })));
+const NotFoundPage = lazy(() => import("./pages/MarketingPages").then((m) => ({ default: m.NotFoundPage })));
 import { WalletModal } from "./components/WalletModal";
 import { ToastProvider } from "./components/Toast";
-import { api, type Theme } from "./lib/api";
+import { api, readThemeCookie, writeThemeCookie, type Theme } from "./lib/api";
 import { WalletProvider, useWallet } from "./lib/wallet";
 
-function readThemeCookie(): Theme {
-  if (typeof document === "undefined") return "dark";
-  const m = document.cookie.match(/(?:^|;\s*)cairn_theme=(dark|light)/);
-  return m && m[1] === "light" ? "light" : "dark";
-}
-
-function writeThemeCookie(theme: Theme) {
-  if (typeof document === "undefined") return;
-  document.cookie = `cairn_theme=${theme}; Path=/; Max-Age=31536000; SameSite=Lax`;
-}
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -59,6 +49,8 @@ function AppShell() {
   useEffect(() => {
     document.documentElement.classList.remove("dark", "light");
     document.documentElement.classList.add(theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "light" ? "#FFFFFF" : "#000000");
     writeThemeCookie(theme);
   }, [theme]);
 
@@ -74,6 +66,7 @@ function AppShell() {
     <>
       <ScrollToTop />
       <WalletModal />
+      <Suspense fallback={<div className="route-loading" role="status" aria-live="polite">Loading…</div>}>
       <Routes>
         <Route path="/" element={<LandingPage theme={theme} onToggleTheme={toggleTheme} />} />
         <Route path="/app" element={<AppWorkspace theme={theme} onToggleTheme={toggleTheme} />} />
@@ -88,6 +81,7 @@ function AppShell() {
         <Route path="/terms" element={<TermsPage theme={theme} onToggleTheme={toggleTheme} />} />
         <Route path="*" element={<NotFoundPage theme={theme} onToggleTheme={toggleTheme} />} />
       </Routes>
+      </Suspense>
     </>
   );
 }

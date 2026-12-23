@@ -5,15 +5,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cairn — Lock part of your treasury. Keep the rest moving.</title>
     <meta name="description" content="Pledge only the shares you choose. Keep the rest free to move. Built on Stellar Protocol 30 with isolated server sessions." />
+    <meta name="theme-color" content="#000000" />
+    <!-- Critical CSS: paint the right theme instantly, even before external CSS/JS arrive on slow LTE. -->
+    <style>
+      html, body { margin: 0; background: #000000; color: #ffffff; }
+      html.light, html.light body { background: #ffffff; color: #0a0a0a; }
+      html.dark, html.dark body { background: #000000; color: #ffffff; }
+      #cairn-boot-fallback { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      #cairn-boot-fallback .cairn-boot-card { width: 100%; max-width: 460px; border: 1px solid rgba(255,255,255,0.16); border-radius: 14px; padding: 22px; box-sizing: border-box; }
+      html.light #cairn-boot-fallback .cairn-boot-card { border-color: rgba(0,0,0,0.14); }
+      #cairn-boot-fallback h1 { font-size: 19px; line-height: 1.3; margin: 0 0 8px; font-weight: 600; }
+      #cairn-boot-fallback p { font-size: 14px; line-height: 1.5; margin: 0 0 12px; opacity: 0.8; }
+      #cairn-boot-fallback pre { font-size: 12px; line-height: 1.45; margin: 0 0 16px; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.06); white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      html.light #cairn-boot-fallback pre { background: rgba(0,0,0,0.05); }
+      #cairn-boot-fallback button { font: inherit; font-size: 14px; font-weight: 600; padding: 9px 16px; border-radius: 9px; border: 1px solid #ffffff; background: #ffffff; color: #000000; cursor: pointer; }
+      html.light #cairn-boot-fallback button { border-color: #000000; background: #000000; color: #ffffff; }
+    </style>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
     <script>
       (function () {
         try {
@@ -21,12 +31,98 @@
           var mode = m ? m[1] : "dark";
           document.documentElement.classList.remove("dark", "light");
           document.documentElement.classList.add(mode);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", mode === "light" ? "#FFFFFF" : "#000000");
         } catch (e) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Non-blocking web fonts: never stall first paint on slow or filtered networks. -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
+    <!-- Boot error guard (plain ES5, zero dependencies): never leave a silent blank screen. -->
+    <script>
+      (function () {
+        if (window.__CAIRN_MOUNTED__ === undefined) window.__CAIRN_MOUNTED__ = false;
+        var shown = false;
+        function text(v) {
+          try {
+            if (v === undefined || v === null) return "";
+            if (typeof v === "string") return v;
+            if (v.message) return String(v.message);
+            return String(v);
+          } catch (e) { return "Unknown error"; }
+        }
+        function showFallback(detail) {
+          if (shown || window.__CAIRN_MOUNTED__ === true) return;
+          var root = document.getElementById("root");
+          if (!root) return;
+          shown = true;
+          while (root.firstChild) root.removeChild(root.firstChild);
+          var wrap = document.createElement("div");
+          wrap.id = "cairn-boot-fallback";
+          wrap.setAttribute("role", "alert");
+          var card = document.createElement("div");
+          card.className = "cairn-boot-card";
+          var h = document.createElement("h1");
+          h.appendChild(document.createTextNode("Cairn could not start"));
+          var p = document.createElement("p");
+          p.appendChild(document.createTextNode("Something stopped the app from loading. Check your connection, then reload."));
+          var pre = document.createElement("pre");
+          pre.appendChild(document.createTextNode(detail || "Unknown startup error"));
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.appendChild(document.createTextNode("Reload"));
+          btn.onclick = function () { window.location.reload(); };
+          card.appendChild(h); card.appendChild(p); card.appendChild(pre); card.appendChild(btn);
+          wrap.appendChild(card);
+          root.appendChild(wrap);
+        }
+        window.__cairnShowBootFallback = showFallback;
+        window.addEventListener("error", function (event) {
+          var t = event && event.target;
+          if (t && t !== window && t.tagName) {
+            var tag = String(t.tagName).toLowerCase();
+            if (tag === "script") { showFallback("Could not load script: " + (t.src || "unknown")); return; }
+            if (tag === "link" && t.rel === "stylesheet" && t.href && t.href.indexOf("fonts.googleapis.com") === -1) {
+              showFallback("Could not load stylesheet: " + t.href); return;
+            }
+            return;
+          }
+          var msg = text(event && (event.error || event.message));
+          var where = event && event.filename ? " (" + event.filename + (event.lineno ? ":" + event.lineno : "") + ")" : "";
+          showFallback((msg || "Script error") + where);
+        }, true);
+        window.addEventListener("unhandledrejection", function (event) {
+          showFallback(text(event && event.reason) || "Unhandled promise rejection");
+        });
+        setTimeout(function () {
+          var root = document.getElementById("root");
+          if (window.__CAIRN_MOUNTED__ !== true && root && !root.firstChild) {
+            showFallback("The app did not start within 12 seconds. A required file may be slow or blocked.");
+          }
+        }, 12000);
       })();
     </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <div style="padding:24px;font-family:-apple-system,BlinkMacSystemFont,sans-serif">
+        Cairn needs JavaScript to show live Stellar Testnet data. Please enable JavaScript and reload.
+      </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
