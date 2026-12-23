@@ -81,6 +81,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   logout: () => apiFetch<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+  faucet: (walletAddress: string) =>
+    apiFetch<{ ok: boolean; alreadyFunded?: boolean; txHash?: string | null; error?: string }>("/api/faucet", {
+      method: "POST",
+      body: JSON.stringify({ walletAddress }),
+    }),
   fundFriendbot: (walletAddress: string) =>
     apiFetch<{ ok: boolean; alreadyFunded?: boolean; txHash?: string | null; error?: string }>("/api/faucet", {
       method: "POST",
@@ -98,60 +103,3 @@ export const api = {
       body: JSON.stringify({ theme }),
     }),
 };
-
-declare global {
-  interface Window {
-    freighterApi?: {
-      isConnected?: () => Promise<{ isConnected: boolean } | boolean>;
-      requestAccess?: () => Promise<{ address: string; error?: string } | string>;
-      getAddress?: () => Promise<{ address: string; error?: string }>;
-      signMessage?: (
-        message: string,
-        opts?: { address?: string; networkPassphrase?: string }
-      ) => Promise<{ signedMessage: string | Uint8Array; error?: string } | string>;
-      signTransaction?: (
-        xdr: string,
-        opts?: { networkPassphrase?: string; address?: string }
-      ) => Promise<{ signedTxXdr: string; error?: string } | string>;
-    };
-  }
-}
-
-export async function connectFreighterAndSignIn(): Promise<AccountInfo> {
-  const freighter = typeof window !== "undefined" ? window.freighterApi : undefined;
-  if (!freighter) {
-    throw new Error(
-      "Freighter browser extension was not detected. Install Freighter on Stellar Testnet to sign live transactions."
-    );
-  }
-  const access = freighter.requestAccess ? await freighter.requestAccess() : await freighter.getAddress?.();
-  const walletAddress = typeof access === "string" ? access : access?.address;
-  if (!walletAddress || !walletAddress.startsWith("G")) {
-    throw new Error("Freighter did not return a Stellar G... address.");
-  }
-  const { nonce, message } = await api.challenge(walletAddress);
-  if (!freighter.signMessage) {
-    throw new Error("Your Freighter version does not support SEP-0043 message signing.");
-  }
-  const signed = await freighter.signMessage(message, {
-    address: walletAddress,
-    networkPassphrase: "Test SDF Network ; September 2015",
-  });
-  let signature = "";
-  if (typeof signed === "string") {
-    signature = signed;
-  } else if (signed?.signedMessage) {
-    if (typeof signed.signedMessage === "string") {
-      signature = signed.signedMessage;
-    } else {
-      let bin = "";
-      for (let i = 0; i < signed.signedMessage.length; i++) {
-        bin += String.fromCharCode(signed.signedMessage[i]!);
-      }
-      signature = btoa(bin);
-    }
-  }
-  if (!signature) throw new Error("Message signing was cancelled.");
-  const res = await api.verify({ walletAddress, nonce, signature });
-  return res.account;
-}

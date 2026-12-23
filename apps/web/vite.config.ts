@@ -9,6 +9,28 @@ export default defineConfig({
       "@cairn/sdk": fileURLToPath(new URL("../../packages/sdk/src/index.ts", import.meta.url)),
     },
   },
+  build: {
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/react") || id.includes("node_modules/react-dom") || id.includes("node_modules/react-router")) {
+            return "react-vendor";
+          }
+          if (id.includes("node_modules/@stellar-wallets-kit") || id.includes("node_modules/@stellar/varial-sdk") || id.includes("node_modules/@stellar/freighter-api")) {
+            return "wallets-vendor";
+          }
+          if (id.includes("node_modules/@stellar/stellar-sdk") || id.includes("node_modules/@stellar/stellar-base")) {
+            return "stellar-vendor";
+          }
+          if (id.includes("src/data/docsContent")) {
+            return "docs-content";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     host: "127.0.0.1",
     port: 4173,

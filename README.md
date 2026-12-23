@@ -96,7 +96,7 @@ What the live commands prove:
 - `pnpm verify:testnet` reads the live ledger and checks every contract, the v1 to v2 upgrade, and the 7 blocked attacks listed above.
 - `pnpm e2e:live` sends new transactions every time it runs and prints each fresh transaction hash and ledger number with a `stellar.expert` link. Nothing is replayed from saved responses.
 
-In the browser, [cairn-c8q.pages.dev/app](https://cairn-c8q.pages.dev/app) reads live Testnet state with no login. To send your own transactions, connect Freighter on Testnet, click **Fund 10,000 test XLM**, and approve each transaction in Freighter. Balances, pledges, and vault state always come from Stellar Testnet, never from the database. Cloudflare D1 only stores sign-in sessions (as SHA-256 hashes), single-use sign-in challenges, theme preference, and the hashes of transactions you submitted.
+In the browser, [cairn-c8q.pages.dev/app](https://cairn-c8q.pages.dev/app) reads live Testnet state with no login. To send your own transactions, click **Connect wallet** to connect **Varial (formerly Freighter)**, xBull, Albedo, Rabet, LOBSTR, or any compatible Stellar wallet on Testnet (powered by memory-only `@stellar-wallets-kit/core` + `@stellar-wallets-kit/modules`), click **Get 10,000 test XLM**, and approve each transaction in your wallet. Balances, pledges, and vault state always come from Stellar Testnet, never from the database. Cloudflare D1 only stores sign-in sessions (as SHA-256 hashes), single-use sign-in challenges, theme preference, and the hashes of transactions you submitted.
 
 Notes:
 
@@ -116,6 +116,25 @@ Cairn is built around features that Stellar shipped for smart accounts and regul
 - **Partial freeze for regulated tokens:** only the pledged shares are locked. The rest of the balance stays transferable.
 
 ### How it fits together
+
+```mermaid
+flowchart LR
+  W["Any Stellar Wallet<br/>Varial (formerly Freighter) · xBull · Albedo · +8"]
+  API["Cairn Web + Pages Functions<br/>Memory-only Kit · HttpOnly D1 Sessions"]
+  F["cairn_factory<br/>CAP-85 Beacon & Fleet"]
+  V["cairn_account_v2<br/>Vaults · Delegates · O(1) Epoch"]
+  L["cairn_lien v2 + cairn_rwa_token<br/>Partial Freeze · CAP-86 · KYC Guard"]
+  RPC[("Stellar Protocol 30 Testnet<br/>soroban-testnet.stellar.org")]
+
+  W -->|"SEP-0043 sign-in & TX signing"| API
+  API -->|"Real saved_txs & HttpOnly cookie"| W
+  W -->|"Signed Soroban TXs"| F
+  F -->|"Deploy & atomic upgrade"| V
+  V -->|"Partial collateral lock & checks"| L
+  L -->|"Live state & 7/7 attack proofs"| RPC
+  RPC -.->|"Live RPC reads (zero mocks)"| API
+```
+
 
 ```text
 cairn-factory ── upgrades (CAP-85) ──> cairn-account  (vault: roles, limits, delegated approvals, code pin)
@@ -146,7 +165,7 @@ More detail:
 ## Original work and disclosures
 
 - Built from scratch for **Stellar Hacks: Full Orbit** (December 2026) on `soroban-sdk 30.0.0`. No prior code was reused.
-- Open-source tools used as-is: Soroban SDK 30.0.0, Stellar CLI 30.x, `@stellar/stellar-sdk`, React 19, Vite, TypeScript, Lucide-style monoline icons, and Cloudflare Pages with Pages Functions and D1. Freighter is used as the optional browser wallet.
+- Open-source tools used as-is: Soroban SDK 30.0.0, Stellar CLI 30.x, `@stellar/stellar-sdk`, React 19, Vite, TypeScript, Lucide-style monoline icons, and Cloudflare Pages with Pages Functions and D1. Multi-wallet auto-detection uses `@stellar-wallets-kit/core` + `@stellar-wallets-kit/modules` + `@stellar/varial-sdk` (supporting Varial [formerly Freighter], xBull, Albedo, Rabet, LOBSTR, Hana, Scopuly, HOT Wallet, Klever, OneKey, and Bitget) in memory-only mode with zero `localStorage`.
 - The partial-freeze, identity-check, and price-feed logic in `cairn-rwa-token` is written in-house instead of using the OpenZeppelin Stellar contracts, because the latest OpenZeppelin Stellar crates (`stellar-tokens` / `stellar-access` 0.8.0) target `soroban-sdk ^28`.
 - Confidential settlement (ERC-7984) is only a Phase 2 interface stub (`contracts/interfaces/src/confidential_adapter.rs`). It is not implemented.
 - The business model describes planned revenue. It does not claim users, partners, or revenue that exist today.

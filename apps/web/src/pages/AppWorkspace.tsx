@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, NavLink, Route, Routes } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { CairnLogo } from "../components/Logo";
-import { Icon } from "../components/Icons";
-import { TESTNET_MANIFEST, contractUrl, shortHash, txUrl } from "../data/testnet";
-import {
-  api,
-  connectFreighterAndSignIn,
-  type AccountInfo,
-  type SavedTxRecord,
-  type Theme,
-} from "../lib/api";
+import { Icon, type IconName } from "../components/Icons";
+import { SlideDrawer } from "../components/SlideDrawer";
+import { api, type SavedTxRecord, type Theme } from "../lib/api";
+import { useWallet } from "../lib/wallet";
 import {
   fetchLiveTestnetSnapshot,
   fetchLiveWalletSnapshot,
@@ -24,697 +19,839 @@ import {
   deployPersonalVaultOnTestnet,
   toggleVaultFreezeOnTestnet,
 } from "../lib/tx";
+import { TESTNET_MANIFEST, contractUrl, shortHash, txUrl } from "../data/testnet";
 
-const SAFETY_CHECKS = [
-  { id: 1, label: "Wrong account reuse", code: "#4 UnknownDelegate" },
-  { id: 2, label: "Reusing an old approval", code: "#5 EpochRevoked" },
-  { id: 3, label: "Spending past the limit", code: "#11 CapExceeded" },
-  { id: 4, label: "Moving locked funds", code: "#4 InsufficientUnfrozenBalance" },
-  { id: 5, label: "Cashing out without approval", code: "#7 LiquidatorNotVerified" },
-  { id: 6, label: "Using an old price", code: "#9 OraclePriceStale" },
-  { id: 7, label: "Running outdated code", code: "#15 WasmHashMismatch" },
-] as const;
+type TabId = "overview" | "vaults" | "safety" | "wallet";
+
+const NAV_ITEMS: { id: TabId; label: string; icon: IconName }[] = [
+  { id: "overview", label: "Overview", icon: "home" },
+  { id: "vaults", label: "Vaults & Loans", icon: "layers" },
+  { id: "safety", label: "Safety Checks", icon: "shieldCheck" },
+  { id: "wallet", label: "Wallet & Activity", icon: "wallet" },
+];
+
+const ATTACK_LABELS: Record<number, { title: string; summary: string }> = {
+  1: { title: "Spending locked funds", summary: "Transferring more than the unlocked share is blocked." },
+  2: { title: "Over-limit helper payout", summary: "Helper payouts above the set cap are blocked." },
+  3: { title: "Wrong payment destination", summary: "Sending to an unapproved address is blocked." },
+  4: { title: "Revoked helper key", summary: "Helper keys stop working immediately after an access reset." },
+  5: { title: "Unapproved buyer liquidation", summary: "Only verified buyers can close an underwater loan." },
+  6: { title: "Closing a healthy loan", summary: "Healthy loans cannot be liquidated early." },
+  7: { title: "Outdated helper after update", summary: "Old helper approvals stop working after a vault update." },
+};
 
 export function AppWorkspace({
   theme,
   onToggleTheme,
-  onSyncTheme,
 }: {
   theme: Theme;
   onToggleTheme: () => void;
-  onSyncTheme: (t: Theme) => void;
 }) {
-  const [snapshot, setSnapshot] = useState<LiveTestnetSnapshot | null>(null);
-  const [rpcLoading, setRpcLoading] = useState(true);
-  const [rpcError, setRpcError] = useState<string | null>(null);
+  const { account, walletName, openModal, disconnect } = useWallet();
+  const [tab, setTab] = useState<TabId>("overview");
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const [account, setAccount] = useState<AccountInfo | null>(null);
+  const [snapshot, setSnapshot] = useState<LiveTestnetSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const [walletLive, setWalletLive] = useState<LiveWalletSnapshot | null>(null);
   const [savedTxs, setSavedTxs] = useState<SavedTxRecord[]>([]);
-  const [deployedVaultId, setDeployedVaultId] = useState<string | null>(null);
-
-  const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const [mobileNav, setMobileNav] = useState(false);
+  const [myVaultId, setMyVaultId] = useState<string | null>(null);
+  const [myVaultFrozen, setMyVaultFrozen] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [liveChecks, setLiveChecks] = useState<Record<number, LiveAttackCheckResult>>({});
+  const [checkingId, setCheckingId] = useState<number | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3800);
-  }, []);
-
-  const refreshChain = useCallback(async () => {
-    setRpcLoading(true);
-    setRpcError(null);
-    try {
-      const snap = await fetchLiveTestnetSnapshot();
-      setSnapshot(snap);
-    } catch (err: any) {
-      setRpcError(err?.message || "Failed to fetch live Stellar Testnet state.");
-    } finally {
-      setRpcLoading(false);
-    }
-  }, []);
-
-  const refreshWalletData = useCallback(async (acct: AccountInfo) => {
-    const [wSnap, txRes] = await Promise.all([
-      fetchLiveWalletSnapshot(acct.walletAddress).catch(() => null),
-      api.listTxs().catch(() => ({ txs: [] })),
-    ]);
-    if (wSnap) setWalletLive(wSnap);
-    setSavedTxs(txRes.txs || []);
+  const notify = useCallback((kind: "ok" | "err", text: string) => {
+    setToast({ kind, text });
   }, []);
 
   useEffect(() => {
-    refreshChain();
-    api
-      .me()
-      .then((res) => {
-        if (res.authenticated && res.account) {
-          setAccount(res.account);
-          onSyncTheme(res.account.theme);
-          refreshWalletData(res.account);
-        }
-      })
-      .catch(() => {});
-  }, [refreshChain, refreshWalletData, onSyncTheme]);
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
-  const handleConnectFreighter = async () => {
-    setBusy(true);
+  const loadNetwork = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
     try {
-      const acct = await connectFreighterAndSignIn();
-      setAccount(acct);
-      onSyncTheme(acct.theme);
-      await refreshWalletData(acct);
-      showToast(`Signed in as ${acct.displayName} (HttpOnly session)`);
-    } catch (err: any) {
-      showToast(err?.message || "Freighter connection failed");
+      const data = await fetchLiveTestnetSnapshot();
+      setSnapshot(data);
+    } catch (e: any) {
+      setLoadError(e?.message || "Could not load live Stellar Testnet data.");
     } finally {
-      setBusy(false);
+      setLoading(false);
     }
-  };
+  }, []);
 
-  const handleLogout = async () => {
-    setBusy(true);
+  useEffect(() => {
+    void loadNetwork();
+  }, [loadNetwork]);
+
+  const loadAccountData = useCallback(async (addr: string) => {
     try {
-      await api.logout();
-      setAccount(null);
+      const [live, txRes] = await Promise.all([
+        fetchLiveWalletSnapshot(addr),
+        api.listTxs().catch(() => ({ txs: [] })),
+      ]);
+      setWalletLive(live);
+      setSavedTxs(txRes.txs || []);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (account?.walletAddress) {
+      void loadAccountData(account.walletAddress);
+    } else {
       setWalletLive(null);
       setSavedTxs([]);
-      setDeployedVaultId(null);
-      showToast("Signed out — D1 session revoked");
-    } catch (err: any) {
-      showToast(err?.message || "Sign out failed");
-    } finally {
-      setBusy(false);
     }
-  };
+  }, [account, loadAccountData]);
 
-  const handleThemeSwitch = async () => {
-    const next: Theme = theme === "dark" ? "light" : "dark";
-    onToggleTheme();
-    if (account) {
-      try {
-        await api.saveTheme(next);
-      } catch {}
-    }
-  };
-
-  const handleFriendbot = async () => {
+  const requireWallet = (): string | null => {
     if (!account) {
-      showToast("Connect Freighter first to fund your Testnet wallet.");
-      return;
+      openModal();
+      return null;
     }
-    setBusy(true);
+    return account.walletAddress;
+  };
+
+  const handleFaucet = async () => {
+    const addr = requireWallet();
+    if (!addr) return;
+    setBusyAction("faucet");
     try {
-      const res = await api.fundFriendbot(account.walletAddress);
-      if (res.alreadyFunded) {
-        showToast("Wallet is already funded on Stellar Testnet.");
-      } else {
-        showToast("Funded 10,000 test XLM via Stellar Friendbot!");
-      }
-      await refreshWalletData(account);
-    } catch (err: any) {
-      showToast(err?.message || "Friendbot funding failed");
+      const res = await api.faucet(addr);
+      notify("ok", res.alreadyFunded ? "Your wallet already has test XLM on Stellar Testnet." : "10,000 test XLM sent to your wallet.");
+      await loadAccountData(addr);
+    } catch (e: any) {
+      notify("err", e?.message || "Could not request free test funds right now.");
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
-  const handleDeployVault = async () => {
-    if (!account) {
-      showToast("Connect Freighter first to deploy a live Vault.");
-      return;
-    }
-    setBusy(true);
+  const handleCreateVault = async () => {
+    const addr = requireWallet();
+    if (!addr) return;
+    setBusyAction("deploy");
     try {
-      const res = await deployPersonalVaultOnTestnet(account.walletAddress);
-      const vid = res.returnValue ? String(res.returnValue) : null;
-      if (vid) setDeployedVaultId(vid);
-      await refreshWalletData(account);
-      await refreshChain();
-      showToast(vid ? `Deployed live Vault ${shortHash(vid, 6, 4)}` : "Deployed live Vault on Testnet!");
-    } catch (err: any) {
-      showToast(err?.message || "Vault deployment failed");
+      const res = await deployPersonalVaultOnTestnet(addr);
+      const createdId = typeof res.returnValue === "string" ? res.returnValue : null;
+      if (createdId) setMyVaultId(createdId);
+      setMyVaultFrozen(false);
+      notify("ok", `Live vault created on Stellar Testnet (${shortHash(res.txHash, 6, 4)}).`);
+      await Promise.all([loadAccountData(addr), loadNetwork()]);
+    } catch (e: any) {
+      notify("err", e?.message || "Could not create vault.");
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
-  const handleBumpEpoch = async () => {
-    if (!account || !deployedVaultId) return;
-    setBusy(true);
+  const handleResetAccess = async () => {
+    const addr = requireWallet();
+    if (!addr) return;
+    const targetVault = myVaultId || snapshot?.vaultA.id;
+    if (!targetVault) return;
+    setBusyAction("reset");
     try {
-      const res = await bumpVaultEpochOnTestnet(account.walletAddress, deployedVaultId);
-      await refreshWalletData(account);
-      showToast(`Bumped epoch live -> epoch ${String(res.returnValue ?? "updated")}`);
-    } catch (err: any) {
-      showToast(err?.message || "Epoch bump failed");
+      const res = await bumpVaultEpochOnTestnet(addr, targetVault);
+      notify("ok", `Helper access reset on-chain (${shortHash(res.txHash, 6, 4)}).`);
+      await Promise.all([loadAccountData(addr), loadNetwork()]);
+    } catch (e: any) {
+      notify("err", e?.message || "Could not reset helper access. Create your own vault first to sign owner actions.");
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
-  const handleToggleFreeze = async (freeze: boolean) => {
-    if (!account || !deployedVaultId) return;
-    setBusy(true);
+  const handleTogglePause = async () => {
+    const addr = requireWallet();
+    if (!addr) return;
+    const targetVault = myVaultId || snapshot?.vaultA.id;
+    if (!targetVault) return;
+    setBusyAction("pause");
     try {
-      await toggleVaultFreezeOnTestnet(account.walletAddress, deployedVaultId, freeze);
-      await refreshWalletData(account);
-      showToast(freeze ? "Vault frozen live on-chain" : "Vault unfrozen live on-chain");
-    } catch (err: any) {
-      showToast(err?.message || "Vault update failed");
+      const nextFrozen = !myVaultFrozen;
+      const res = await toggleVaultFreezeOnTestnet(addr, targetVault, nextFrozen);
+      setMyVaultFrozen(nextFrozen);
+      notify("ok", `Vault ${nextFrozen ? "paused" : "resumed"} on-chain (${shortHash(res.txHash, 6, 4)}).`);
+      await Promise.all([loadAccountData(addr), loadNetwork()]);
+    } catch (e: any) {
+      notify("err", e?.message || "Could not update vault status. Create your own vault first to sign owner actions.");
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleVerifyAttack = async (attackId: number) => {
-    setBusy(true);
+    setCheckingId(attackId);
     try {
       const res = await verifyAttackLiveOnRpc(attackId);
       setLiveChecks((prev) => ({ ...prev, [attackId]: res }));
-      showToast(`Live RPC verified: ${res.status} at ledger ${res.ledger} (${res.latencyMs}ms)`);
-    } catch (err: any) {
-      showToast(err?.message || "Live RPC check failed");
+      notify("ok", `Check #${attackId} verified live on ledger ${res.ledger?.toLocaleString() || "latest"}.`);
+    } catch (e: any) {
+      notify("err", e?.message || "Could not verify attack transaction.");
     } finally {
-      setBusy(false);
+      setCheckingId(null);
     }
   };
 
   const vaultA = snapshot?.vaultA;
-  const totalNum = vaultA ? Number(vaultA.totalBalance) : 0;
-  const frozenNum = vaultA ? Number(vaultA.frozenBalance) : 0;
-  const lockedPct = totalNum > 0 ? Math.round((frozenNum / totalNum) * 100) : 0;
-  const freePct = totalNum > 0 ? 100 - lockedPct : 0;
+  const vaultB = snapshot?.vaultB;
+  const totalBalance = (vaultA?.totalBalance || 0n) + (vaultB?.totalBalance || 0n);
+  const totalLocked = (vaultA?.frozenBalance || 0n) + (vaultB?.frozenBalance || 0n);
+  const totalFree = (vaultA?.unfrozenBalance || 0n) + (vaultB?.unfrozenBalance || 0n);
+  const lockedPct = totalBalance > 0n ? Number((totalLocked * 100n) / totalBalance) : 0;
+
+  const currentNavLabel = NAV_ITEMS.find((i) => i.id === tab)?.label || "Overview";
+
+  const sidebarContent = (
+    <div className="app-side-inner">
+      <div className="app-side-group">
+        <div className="app-side-label">Workspace</div>
+        {NAV_ITEMS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`app-nav-item ${tab === item.id ? "is-active" : ""}`}
+            onClick={() => {
+              setTab(item.id);
+              setDrawerOpen(false);
+            }}
+          >
+            <Icon name={item.icon} size={16} />
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="app-side-group">
+        <div className="app-side-label">Resources</div>
+        <Link to="/docs" className="app-nav-item" onClick={() => setDrawerOpen(false)}>
+          <Icon name="bookOpen" size={16} />
+          <span>Docs</span>
+        </Link>
+        <Link to="/architecture" className="app-nav-item" onClick={() => setDrawerOpen(false)}>
+          <Icon name="globe" size={16} />
+          <span>How it works</span>
+        </Link>
+        <Link to="/" className="app-nav-item" onClick={() => setDrawerOpen(false)}>
+          <Icon name="arrowLeft" size={16} />
+          <span>Back to home</span>
+        </Link>
+      </div>
+
+      <div className="app-side-foot">
+        <div className="app-net-pill">
+          <span className="status-dot" />
+          <span>Stellar Testnet · Live</span>
+        </div>
+        <div className="app-side-foot-row">
+          <button
+            type="button"
+            className="btn ghost xs"
+            onClick={onToggleTheme}
+            style={{ flex: 1 }}
+          >
+            <Icon name={theme === "dark" ? "sun" : "moon"} size={13} />
+            <span>{theme === "dark" ? "Light" : "Dark"}</span>
+          </button>
+          <button
+            type="button"
+            className="btn ghost xs"
+            onClick={() => {
+              setDrawerOpen(false);
+              openModal();
+            }}
+            style={{ flex: 1 }}
+          >
+            <Icon name="wallet" size={13} />
+            <span>{account ? shortHash(account.walletAddress, 3, 3) : "Wallet"}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="app-shell">
-      <aside className={`app-sidebar ${mobileNav ? "is-open" : ""}`}>
-        <div className="app-sidebar-top">
+    <div className="app-layout">
+      {/* Desktop Left Sidebar */}
+      <aside className="app-sidebar" aria-label="Dashboard navigation">
+        <div className="app-sidebar-brand">
           <Link to="/" className="brand">
             <CairnLogo size={22} />
             <span>Cairn</span>
           </Link>
-          <button
-            type="button"
-            className="icon-btn app-mobile-close"
-            onClick={() => setMobileNav(false)}
-            aria-label="Close navigation"
-          >
-            <Icon name="x" size={18} />
-          </button>
         </div>
-
-        <div className="account-chip">
-          <div className="account-chip-row">
-            <span className="status-dot" />
-            <strong>{account ? account.displayName : "Live Read-Only RPC"}</strong>
-          </div>
-          <span className="muted mono" style={{ fontSize: 12 }}>
-            {snapshot
-              ? `Protocol ${snapshot.protocolVersion} · Ledger ${snapshot.latestLedger.toLocaleString()}`
-              : "Connecting to Testnet…"}
-          </span>
-        </div>
-
-        {!account ? (
-          <button
-            type="button"
-            className="btn pri sm"
-            style={{ width: "100%" }}
-            onClick={handleConnectFreighter}
-            disabled={busy}
-          >
-            <Icon name="wallet" size={15} />
-            <span>{busy ? "Signing in…" : "Connect Freighter"}</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn sec sm"
-            style={{ width: "100%" }}
-            onClick={handleFriendbot}
-            disabled={busy}
-          >
-            <Icon name="zap" size={15} />
-            <span>Fund 10,000 test XLM</span>
-          </button>
-        )}
-
-        <nav className="app-nav" aria-label="Workspace navigation">
-          <NavLink to="/app" end className={({ isActive }) => `app-nav-link ${isActive ? "is-active" : ""}`} onClick={() => setMobileNav(false)}>
-            <Icon name="home" size={16} /><span>Live Overview</span>
-          </NavLink>
-          <NavLink to="/app/liens" className={({ isActive }) => `app-nav-link ${isActive ? "is-active" : ""}`} onClick={() => setMobileNav(false)}>
-            <Icon name="lock" size={16} /><span>On-Chain Liens</span>
-          </NavLink>
-          <NavLink to="/app/roles" className={({ isActive }) => `app-nav-link ${isActive ? "is-active" : ""}`} onClick={() => setMobileNav(false)}>
-            <Icon name="users" size={16} /><span>Your Live Vault</span>
-          </NavLink>
-          <NavLink to="/app/safety" className={({ isActive }) => `app-nav-link ${isActive ? "is-active" : ""}`} onClick={() => setMobileNav(false)}>
-            <Icon name="shieldCheck" size={16} /><span>Live Safety Checks</span>
-          </NavLink>
-          <NavLink to="/app/audit" className={({ isActive }) => `app-nav-link ${isActive ? "is-active" : ""}`} onClick={() => setMobileNav(false)}>
-            <Icon name="fileText" size={16} /><span>Contracts &amp; Proofs</span>
-          </NavLink>
-        </nav>
-
-        <div className="app-sidebar-foot">
-          <Link to="/docs" className="app-foot-btn">
-            <Icon name="bookOpen" size={15} /><span>Docs</span>
-          </Link>
-          <button type="button" className="app-foot-btn" onClick={refreshChain} disabled={rpcLoading}>
-            <Icon name="refresh" size={15} /><span>{rpcLoading ? "Refreshing…" : "Refresh RPC"}</span>
-          </button>
-          <button type="button" className="app-foot-btn" onClick={handleThemeSwitch}>
-            <Icon name={theme === "dark" ? "sun" : "moon"} size={15} />
-            <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
-          </button>
-          {account && (
-            <button type="button" className="app-foot-btn" onClick={handleLogout} disabled={busy}>
-              <Icon name="logOut" size={15} /><span>Sign out</span>
-            </button>
-          )}
-        </div>
+        {sidebarContent}
       </aside>
 
-      <div className="app-main-wrap">
-        <header className="app-mobile-bar">
-          <button type="button" className="icon-btn" onClick={() => setMobileNav(true)} aria-label="Open menu">
-            <Icon name="menu" size={19} />
-          </button>
-          <Link to="/" className="brand">
-            <CairnLogo size={20} />
+      {/* Mobile/Tablet Left Slide-Over Drawer */}
+      <SlideDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        side="left"
+        headerSlot={
+          <Link to="/" className="brand" onClick={() => setDrawerOpen(false)}>
+            <CairnLogo size={22} />
             <span>Cairn</span>
           </Link>
-          <button type="button" className="btn pri xs" onClick={account ? handleFriendbot : handleConnectFreighter} disabled={busy}>
-            {account ? "Friendbot" : "Connect"}
-          </button>
+        }
+      >
+        {sidebarContent}
+      </SlideDrawer>
+
+      {/* Main Content Area */}
+      <div className="app-main-wrap">
+        {/* Crisp 56px Sticky Top Bar */}
+        <header className="app-topbar">
+          <div className="app-topbar-left">
+            <button
+              type="button"
+              className="icon-btn app-mobile-trigger"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open workspace navigation"
+            >
+              <Icon name="menu" size={19} />
+            </button>
+            <div className="app-crumb">
+              <span className="app-crumb-root">Cairn</span>
+              <span className="app-crumb-sep">/</span>
+              <strong>{currentNavLabel}</strong>
+            </div>
+            {snapshot && (
+              <span className="app-ledger-badge mono tabular">
+                Ledger {snapshot.latestLedger.toLocaleString()}
+              </span>
+            )}
+          </div>
+
+          <div className="app-topbar-right">
+            <button
+              type="button"
+              className="btn ghost sm app-faucet-btn"
+              onClick={() => void handleFaucet()}
+              disabled={busyAction === "faucet"}
+            >
+              <Icon name="plus" size={14} />
+              <span>{busyAction === "faucet" ? "Sending…" : "Get 10,000 test XLM"}</span>
+            </button>
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => void loadNetwork()}
+              aria-label="Refresh live balances"
+              title="Refresh live balances"
+            >
+              <Icon name="refresh" size={15} />
+            </button>
+
+            <button
+              type="button"
+              className={`btn ${account ? "ghost" : "pri"} sm`}
+              onClick={openModal}
+            >
+              <Icon name="wallet" size={14} />
+              <span>
+                {account
+                  ? `${walletName || "Wallet"} · ${shortHash(account.walletAddress, 4, 4)}`
+                  : "Connect wallet"}
+              </span>
+            </button>
+          </div>
         </header>
 
-        <main className="app-main">
-          {rpcError && (
-            <div className="gate-error" style={{ marginBottom: 20 }} role="alert">
-              <Icon name="alertCircle" size={16} />
-              <span>{rpcError}</span>
+        <main className="app-content">
+          {toast && (
+            <div className={`app-toast is-${toast.kind}`} role="status">
+              <Icon name={toast.kind === "ok" ? "checkCircle" : "alertCircle"} size={16} />
+              <span>{toast.text}</span>
+              <button type="button" className="app-toast-close" onClick={() => setToast(null)} aria-label="Dismiss">
+                <Icon name="x" size={14} />
+              </button>
             </div>
           )}
 
-          <Routes>
-            <Route
-              index
-              element={
-                <div className="fade-in">
-                  <div className="app-header-row">
-                    <div>
-                      <span className="pill accent">
-                        <span className="status-dot" /> Live Stellar Protocol 30 Testnet RPC
-                      </span>
-                      <h1 className="app-h1">Treasury overview</h1>
-                      <p className="muted" style={{ margin: 0, fontSize: 14 }}>
-                        Every balance and version below is queried fresh from{" "}
-                        <code>soroban-testnet.stellar.org</code> — zero mock data.
-                      </p>
-                    </div>
-                    <button type="button" className="btn sec sm" onClick={refreshChain} disabled={rpcLoading}>
-                      <Icon name="refresh" size={15} /> {rpcLoading ? "Querying RPC…" : "Refresh live"}
+          {loadError && (
+            <div className="app-alert">
+              <Icon name="alertTriangle" size={16} />
+              <span>{loadError}</span>
+              <button type="button" className="btn ghost xs" onClick={() => void loadNetwork()}>
+                Retry
+              </button>
+            </div>
+          )}
+
+          {/* TAB 1: OVERVIEW */}
+          {tab === "overview" && (
+            <div className="app-stack">
+              <div className="app-page-head">
+                <div>
+                  <h1>Treasury overview</h1>
+                  <p>Live balances and lock status read straight from Stellar Testnet.</p>
+                </div>
+                <div className="app-head-actions">
+                  <button
+                    type="button"
+                    className="btn pri sm"
+                    onClick={() => void handleCreateVault()}
+                    disabled={busyAction === "deploy"}
+                  >
+                    <Icon name="plus" size={14} />
+                    <span>{busyAction === "deploy" ? "Creating…" : "Create my vault"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Bento KPI Row */}
+              <div className="kpi-grid">
+                <div className="kpi-card">
+                  <span className="kpi-label">Total Treasury</span>
+                  <strong className="kpi-val tabular">
+                    {loading ? "—" : formatTokenUnits(totalBalance)}
+                  </strong>
+                  <span className="kpi-sub">RWA tokens across active vaults</span>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-label">Locked for Loans</span>
+                  <strong className="kpi-val tabular">
+                    {loading ? "—" : formatTokenUnits(totalLocked)}
+                  </strong>
+                  <span className="kpi-sub">{lockedPct}% protected on-chain</span>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-label">Free to Spend</span>
+                  <strong className="kpi-val tabular">
+                    {loading ? "—" : formatTokenUnits(totalFree)}
+                  </strong>
+                  <span className="kpi-sub">Liquid for payroll &amp; bills</span>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-label">Access Version</span>
+                  <strong className="kpi-val tabular">
+                    {loading ? "—" : `v${vaultA?.version ?? 2} · #${vaultA?.epoch ?? 3}`}
+                  </strong>
+                  <span className="kpi-sub">Fleet version #{snapshot?.factoryBeaconEpoch ?? 2}</span>
+                </div>
+              </div>
+
+              {/* Split bar + quick actions */}
+              <div className="app-grid-2">
+                <section className="app-card">
+                  <div className="app-card-head">
+                    <h2>Locked vs. free share</h2>
+                    <span className="pill accent">Live on-chain</span>
+                  </div>
+                  <div className="calc-bar" style={{ marginTop: 14 }}>
+                    <div className="calc-bar-locked" style={{ width: `${Math.max(lockedPct, 4)}%` }} />
+                    <div className="calc-bar-free" style={{ width: `${Math.max(100 - lockedPct, 4)}%` }} />
+                  </div>
+                  <div className="split-legend">
+                    <span>
+                      <i className="legend-dot is-locked" /> Locked: {loading ? "—" : formatTokenUnits(totalLocked)} RWA
+                    </span>
+                    <span>
+                      <i className="legend-dot is-free" /> Free: {loading ? "—" : formatTokenUnits(totalFree)} RWA
+                    </span>
+                  </div>
+                  <p className="app-card-note">
+                    Locked shares cannot be transferred until their backing loan is repaid. Unlocked
+                    shares stay ready to spend immediately.
+                  </p>
+                </section>
+
+                <section className="app-card">
+                  <div className="app-card-head">
+                    <h2>Live vault controls</h2>
+                    {myVaultId && <span className="pill">Your vault ready</span>}
+                  </div>
+                  <p className="app-card-note" style={{ marginTop: 4 }}>
+                    Sign real transactions on Stellar Testnet with your connected wallet.
+                  </p>
+                  <div className="action-btn-grid">
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => void handleCreateVault()}
+                      disabled={busyAction !== null}
+                    >
+                      <Icon name="plus" size={14} />
+                      <span>{busyAction === "deploy" ? "Creating…" : "Create my vault"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => void handleResetAccess()}
+                      disabled={busyAction !== null}
+                    >
+                      <Icon name="rotateCcw" size={14} />
+                      <span>{busyAction === "reset" ? "Resetting…" : "Reset helper access"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => void handleTogglePause()}
+                      disabled={busyAction !== null}
+                    >
+                      <Icon name={myVaultFrozen ? "play" : "pause"} size={14} />
+                      <span>{myVaultFrozen ? "Resume vault" : "Pause vault"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => void handleFaucet()}
+                      disabled={busyAction !== null}
+                    >
+                      <Icon name="zap" size={14} />
+                      <span>Get 10,000 test XLM</span>
                     </button>
                   </div>
+                </section>
+              </div>
 
-                  <div className="kpi-grid">
-                    <div className="kpi-card">
-                      <span className="kpi-lbl">Vault A total RWA</span>
-                      <div className="kpi-val tnum">
-                        {vaultA ? formatTokenUnits(vaultA.totalBalance) : "—"}
-                      </div>
-                      <span className="muted mono" style={{ fontSize: 12 }}>
-                        {vaultA ? `v${vaultA.version ?? "?"} · epoch ${vaultA.epoch ?? "?"}` : "Loading…"}
-                      </span>
-                    </div>
-                    <div className="kpi-card">
-                      <span className="kpi-lbl"><Icon name="lock" size={14} /> Frozen as collateral</span>
-                      <div className="kpi-val tnum">
-                        {vaultA ? formatTokenUnits(vaultA.frozenBalance) : "—"}
-                      </div>
-                      <span className="muted tnum" style={{ fontSize: 12 }}>{lockedPct}% locked on-chain</span>
-                    </div>
-                    <div className="kpi-card">
-                      <span className="kpi-lbl"><Icon name="unlock" size={14} /> Free to use</span>
-                      <div className="kpi-val tnum">
-                        {vaultA ? formatTokenUnits(vaultA.unfrozenBalance) : "—"}
-                      </div>
-                      <span className="muted tnum" style={{ fontSize: 12 }}>{freePct}% liquid now</span>
-                    </div>
-                  </div>
-
-                  <div className="split-bar" style={{ marginBottom: 28 }}>
-                    <div className="split-locked" style={{ width: `${lockedPct}%` }} />
-                    <div className="split-free" style={{ width: `${freePct}%` }} />
-                  </div>
-
-                  <div className="sec-grid" style={{ marginBottom: 28 }}>
-                    <div className="sec-card">
-                      <div className="attack-head">
-                        <strong>Live Fleet &amp; Oracle State</strong>
-                        <span className="pill accent">
-                          Ledger {snapshot ? snapshot.latestLedger.toLocaleString() : "—"}
-                        </span>
-                      </div>
-                      <div className="mock-box">
-                        <div className="mock-row">
-                          <span>Factory beacon epoch</span>
-                          <span className="mono tnum">{snapshot?.factoryBeaconEpoch ?? "—"}</span>
-                          <span className="pill">CAP-85</span>
-                        </div>
-                        <div className="mock-row">
-                          <span>Lien contract version</span>
-                          <span className="mono tnum">v{snapshot?.lienVersion ?? "—"}</span>
-                          <span className="pill accent">Upgraded</span>
-                        </div>
-                        <div className="mock-row">
-                          <span>Vault A / Vault B</span>
-                          <span className="mono tnum">
-                            v{snapshot?.vaultA.version ?? "?"} / v{snapshot?.vaultB.version ?? "?"}
-                          </span>
-                          <span className="pill">{snapshot?.vaultA.verified ? "KYC OK" : "Live"}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="sec-card">
-                      <div className="attack-head">
-                        <strong>{account ? "Connected Freighter Wallet" : "Sign Live Transactions"}</strong>
-                        <span className="pill">{account ? "HttpOnly Session" : "Optional"}</span>
-                      </div>
-                      {!account ? (
-                        <>
-                          <p>
-                            Connect Freighter on Stellar Testnet to fund 10,000 test XLM via Friendbot
-                            and deploy your own live Cairn Vault contract on-chain.
-                          </p>
-                          <button type="button" className="btn pri sm" onClick={handleConnectFreighter} disabled={busy}>
-                            <Icon name="wallet" size={15} /> Connect Freighter wallet
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <p className="mono" style={{ fontSize: 12.5 }}>{account.walletAddress}</p>
-                          <div className="mini-status-line">
-                            <span>Testnet XLM: <strong className="tnum">{walletLive?.xlmBalance ?? "Not funded yet"}</strong></span>
-                            <button type="button" className="btn pri xs" onClick={handleDeployVault} disabled={busy}>
-                              <Icon name="plus" size={13} /> Deploy live Vault
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {savedTxs.length > 0 && (
-                    <div className="app-section">
-                      <div className="app-section-head">
-                        <h2>Your submitted on-chain transactions</h2>
-                        <span className="muted" style={{ fontSize: 13 }}>Indexed in D1 · Verified on Stellar Testnet</span>
-                      </div>
-                      <div className="activity-list">
-                        {savedTxs.map((tx) => (
-                          <div key={tx.id} className="activity-row">
-                            <span className="bento-icon"><Icon name="checkCircle" size={15} /></span>
-                            <div className="activity-mid">
-                              <strong>{tx.summary}</strong>
-                              <span className="mono muted">{tx.kind} · {shortHash(tx.tx_hash, 8, 6)}</span>
-                            </div>
-                            <a href={txUrl(tx.tx_hash)} target="_blank" rel="noreferrer" className="link sm-link">
-                              Explorer <Icon name="arrowUpRight" size={13} />
-                            </a>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+              {/* Active Vaults Table */}
+              <section className="app-card">
+                <div className="app-card-head">
+                  <h2>Live Stellar Testnet vaults</h2>
+                  <button type="button" className="btn ghost xs" onClick={() => setTab("vaults")}>
+                    View all
+                  </button>
                 </div>
-              }
-            />
-
-            <Route
-              path="liens"
-              element={
-                <div className="fade-in">
-                  <div className="app-header-row">
-                    <div>
-                      <h1 className="app-h1">Live On-Chain Liens</h1>
-                      <p className="muted">
-                        Read directly from Lien v2 (<code>{shortHash(TESTNET_MANIFEST.contracts.lien?.id, 8, 6)}</code>) via{" "}
-                        <code>get_lien(1)</code> and <code>get_lien(2)</code>.
-                      </p>
-                    </div>
-                    <button type="button" className="btn sec sm" onClick={refreshChain} disabled={rpcLoading}>
-                      <Icon name="refresh" size={15} /> Refresh
-                    </button>
-                  </div>
-
-                  <div className="table-wrap">
-                    <table className="compare-table">
-                      <thead>
-                        <tr>
-                          <th>Lien ID</th>
-                          <th>Borrower</th>
-                          <th>Locked Amount</th>
-                          <th>Status</th>
-                          <th>Origin TX</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(snapshot?.liens || []).length === 0 ? (
-                          <tr>
-                            <td colSpan={5} className="muted">
-                              {rpcLoading ? "Querying Soroban Testnet RPC…" : "No active liens returned."}
-                            </td>
-                          </tr>
-                        ) : (
-                          snapshot!.liens.map((l) => {
-                            const originTx =
-                              l.id === 1
-                                ? TESTNET_MANIFEST.lifecycleTxs?.pledgeV1
-                                : TESTNET_MANIFEST.lifecycleTxs?.pledgeV2;
-                            return (
-                              <tr key={l.id}>
-                                <td className="mono">#{l.id}</td>
-                                <td className="mono">{shortHash(l.borrower, 8, 6)}</td>
-                                <td className="tnum">{l.active ? formatTokenUnits(l.amount) : "—"}</td>
-                                <td>
-                                  <span className={`pill ${l.active ? "accent" : ""}`}>
-                                    {l.active ? "Active (On-chain)" : "Released"}
-                                  </span>
-                                </td>
-                                <td>
-                                  {originTx ? (
-                                    <a href={txUrl(originTx)} target="_blank" rel="noreferrer" className="link sm-link">
-                                      View TX <Icon name="arrowUpRight" size={13} />
-                                    </a>
-                                  ) : "—"}
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              }
-            />
-
-            <Route
-              path="roles"
-              element={
-                <div className="fade-in">
-                  <div className="app-header-row">
-                    <div>
-                      <h1 className="app-h1">Your Live Vault (Freighter)</h1>
-                      <p className="muted">
-                        Deploy your own real Cairn Vault v2 contract on Stellar Testnet and test live O(1) epoch revocation.
-                      </p>
-                    </div>
-                  </div>
-
-                  {!account ? (
-                    <div className="callout-box">
-                      <Icon name="wallet" size={18} className="accent-ic" />
-                      <div>
-                        <strong>Connect Freighter to deploy &amp; sign live transactions</strong>
-                        <p>
-                          Sign a single-use SEP-0043 Ed25519 challenge to start a secure HttpOnly session, fund 10,000 test
-                          XLM with Friendbot, and deploy your own Vault contract on Stellar Testnet.
-                        </p>
-                        <div style={{ marginTop: 14 }}>
-                          <button type="button" className="btn pri sm" onClick={handleConnectFreighter} disabled={busy}>
-                            <Icon name="wallet" size={15} /> Connect Freighter
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="sec-grid">
-                      <div className="sec-card">
-                        <span className="pill accent">Step 1 · Friendbot</span>
-                        <h3>Fund Testnet XLM</h3>
-                        <p>
-                          Current Horizon balance: <strong className="tnum">{walletLive?.xlmBalance ?? "0"} XLM</strong>
-                        </p>
-                        <button type="button" className="btn sec sm" onClick={handleFriendbot} disabled={busy}>
-                          <Icon name="zap" size={15} /> Fund 10,000 test XLM
-                        </button>
-                      </div>
-
-                      <div className="sec-card">
-                        <span className="pill accent">Step 2 · Live Contract</span>
-                        <h3>Deploy your own Vault v2</h3>
-                        <p>
-                          Instantiates <code>cairn_account_v2</code> directly from the verified Testnet WASM hash with your
-                          wallet as <code>root_admin</code>.
-                        </p>
-                        <button type="button" className="btn pri sm" onClick={handleDeployVault} disabled={busy}>
-                          <Icon name="plus" size={15} /> {busy ? "Submitting…" : "Deploy live Vault"}
-                        </button>
-                        {deployedVaultId && (
-                          <div className="mini-status-line" style={{ marginTop: 8 }}>
-                            <a href={contractUrl(deployedVaultId)} target="_blank" rel="noreferrer" className="link sm-link mono">
-                              {shortHash(deployedVaultId, 8, 6)} <Icon name="arrowUpRight" size={13} />
-                            </a>
-                            <div className="row-actions">
-                              <button type="button" className="btn sec xs" onClick={handleBumpEpoch} disabled={busy}>
-                                Bump epoch
-                              </button>
-                              <button type="button" className="btn sec xs" onClick={() => handleToggleFreeze(true)} disabled={busy}>
-                                Freeze
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              }
-            />
-
-            <Route
-              path="safety"
-              element={
-                <div className="fade-in">
-                  <div className="app-header-row">
-                    <div>
-                      <h1 className="app-h1">Live RPC Safety Checks</h1>
-                      <p className="muted">
-                        Click any check to query <code>getTransaction</code> live against{" "}
-                        <code>soroban-testnet.stellar.org</code> — zero cached or mocked responses.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="attack-grid">
-                    {SAFETY_CHECKS.map((chk) => {
-                      const proof = TESTNET_MANIFEST.attacks.find((a) => a.id === chk.id);
-                      const live = liveChecks[chk.id];
-                      return (
-                        <div key={chk.id} className="attack-card">
-                          <div className="attack-head">
-                            <span className="pill accent">
-                              {live ? `RPC: ${live.status} (${live.latencyMs}ms)` : "Blocked on-chain"}
+                <div className="table-scroll" style={{ marginTop: 14 }}>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Vault</th>
+                        <th>Total</th>
+                        <th>Locked</th>
+                        <th>Free</th>
+                        <th>Status</th>
+                        <th>Explorer</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[vaultA, vaultB].filter(Boolean).map((v) => (
+                        <tr key={v!.id}>
+                          <td>
+                            <div className="table-primary">{v!.label}</div>
+                            <div className="table-secondary mono">{shortHash(v!.id, 6, 6)}</div>
+                          </td>
+                          <td className="mono tabular">{formatTokenUnits(v!.totalBalance)}</td>
+                          <td className="mono tabular">{formatTokenUnits(v!.frozenBalance)}</td>
+                          <td className="mono tabular">{formatTokenUnits(v!.unfrozenBalance)}</td>
+                          <td>
+                            <span className={`pill ${v!.frozen ? "bad" : "accent"}`}>
+                              {v!.frozen ? "Paused" : "Active"}
                             </span>
-                            <span className="mono attack-code">{chk.code}</span>
-                          </div>
-                          <h3>{chk.label}</h3>
-                          <p>
-                            {live
-                              ? `Verified live at ledger ${live.ledger} · ${live.verifiedLiveAt.slice(11, 19)} UTC`
-                              : `Ledger ${proof?.ledger ?? "—"} · Ready for live RPC check`}
-                          </p>
-                          <div className="attack-foot">
-                            <button type="button" className="btn sec xs" onClick={() => handleVerifyAttack(chk.id)} disabled={busy}>
-                              <Icon name="play" size={12} /> Verify live on RPC
-                            </button>
-                            {proof?.tx && (
-                              <a href={txUrl(proof.tx)} target="_blank" rel="noreferrer" className="link sm-link">
-                                Explorer <Icon name="arrowUpRight" size={13} />
-                              </a>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              }
-            />
-
-            <Route
-              path="audit"
-              element={
-                <div className="fade-in">
-                  <div className="app-header-row">
-                    <div>
-                      <h1 className="app-h1">Live Testnet Contracts &amp; Proofs</h1>
-                      <p className="muted">All 6 Protocol 30 Soroban contracts deployed on Stellar Testnet.</p>
-                    </div>
-                  </div>
-                  <div className="table-wrap">
-                    <table className="compare-table">
-                      <thead>
-                        <tr>
-                          <th>Contract</th>
-                          <th>ID</th>
-                          <th>WASM</th>
-                          <th>Explorer</th>
+                          </td>
+                          <td>
+                            <a href={contractUrl(v!.id)} target="_blank" rel="noreferrer" className="link-inline">
+                              Inspect <Icon name="arrowUpRight" size={13} />
+                            </a>
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {Object.entries(TESTNET_MANIFEST.contracts).map(([k, v]) => (
-                          <tr key={k}>
-                            <td className="mono">{k}</td>
-                            <td className="mono">{shortHash(v.id, 8, 6)}</td>
-                            <td className="mono muted">{v.wasmBytes ? `${v.wasmBytes.toLocaleString()} B` : "—"}</td>
+                      ))}
+                      {loading && (
+                        <tr>
+                          <td colSpan={6} className="table-secondary">Loading live Stellar Testnet state…</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* TAB 2: VAULTS & LOANS */}
+          {tab === "vaults" && (
+            <div className="app-stack">
+              <div className="app-page-head">
+                <div>
+                  <h1>Vaults &amp; active loans</h1>
+                  <p>Inspect every live vault balance and locked loan share on Stellar Testnet.</p>
+                </div>
+                <button
+                  type="button"
+                  className="btn pri sm"
+                  onClick={() => void handleCreateVault()}
+                  disabled={busyAction === "deploy"}
+                >
+                  <Icon name="plus" size={14} />
+                  <span>{busyAction === "deploy" ? "Creating…" : "Create my vault"}</span>
+                </button>
+              </div>
+
+              <div className="app-grid-2">
+                {[vaultA, vaultB].filter(Boolean).map((v) => (
+                  <section key={v!.id} className="app-card">
+                    <div className="app-card-head">
+                      <div>
+                        <h2>{v!.label}</h2>
+                        <span className="mono table-secondary">{shortHash(v!.id, 8, 8)}</span>
+                      </div>
+                      <span className={`pill ${v!.frozen ? "bad" : "accent"}`}>
+                        {v!.frozen ? "Paused" : "Active"}
+                      </span>
+                    </div>
+                    <div className="vault-metrics">
+                      <div>
+                        <span>Total balance</span>
+                        <strong className="mono tabular">{formatTokenUnits(v!.totalBalance)} RWA</strong>
+                      </div>
+                      <div>
+                        <span>Locked for loans</span>
+                        <strong className="mono tabular">{formatTokenUnits(v!.frozenBalance)} RWA</strong>
+                      </div>
+                      <div>
+                        <span>Free to spend</span>
+                        <strong className="mono tabular">{formatTokenUnits(v!.unfrozenBalance)} RWA</strong>
+                      </div>
+                      <div>
+                        <span>Access version</span>
+                        <strong className="mono tabular">v{v!.version ?? 2} · #{v!.epoch ?? 1}</strong>
+                      </div>
+                    </div>
+                    <div style={{ marginTop: 16 }}>
+                      <a href={contractUrl(v!.id)} target="_blank" rel="noreferrer" className="btn ghost xs">
+                        View on Stellar Expert <Icon name="arrowUpRight" size={13} />
+                      </a>
+                    </div>
+                  </section>
+                ))}
+              </div>
+
+              <section className="app-card">
+                <div className="app-card-head">
+                  <h2>On-chain loan collateral records</h2>
+                  <span className="pill">{snapshot?.liens.length ?? 0} records</span>
+                </div>
+                <div className="table-scroll" style={{ marginTop: 14 }}>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Borrower</th>
+                        <th>Lender</th>
+                        <th>Locked amount</th>
+                        <th>State</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(snapshot?.liens || []).map((l) => (
+                        <tr key={l.id}>
+                          <td className="mono">#{l.id}</td>
+                          <td className="mono">{shortHash(l.borrower, 6, 6)}</td>
+                          <td className="mono">{shortHash(l.lender, 6, 6)}</td>
+                          <td className="mono tabular">{formatTokenUnits(l.amount)} RWA</td>
+                          <td>
+                            <span className={`pill ${l.active ? "accent" : ""}`}>
+                              {l.active ? "Active" : "Closed"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                      {!loading && (snapshot?.liens.length ?? 0) === 0 && (
+                        <tr>
+                          <td colSpan={5} className="table-secondary">No active loan records found.</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* TAB 3: SAFETY CHECKS */}
+          {tab === "safety" && (
+            <div className="app-stack">
+              <div className="app-page-head">
+                <div>
+                  <h1>Live safety checks</h1>
+                  <p>Verify all seven real attack scenarios directly against Stellar Testnet.</p>
+                </div>
+              </div>
+
+              <section className="app-card">
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Scenario</th>
+                        <th>Status</th>
+                        <th>Live check</th>
+                        <th>Explorer</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(TESTNET_MANIFEST.attacks || []).map((atk) => {
+                        const info = ATTACK_LABELS[atk.id] || { title: atk.name, summary: atk.name };
+                        const checked = liveChecks[atk.id];
+                        return (
+                          <tr key={atk.id}>
+                            <td className="mono">{atk.id}</td>
                             <td>
-                              {v.id && (
-                                <a href={contractUrl(v.id)} target="_blank" rel="noreferrer" className="link sm-link">
-                                  View on explorer <Icon name="arrowUpRight" size={13} />
+                              <div className="table-primary">{info.title}</div>
+                              <div className="table-secondary">{info.summary}</div>
+                            </td>
+                            <td>
+                              <span className="pill accent">
+                                {checked ? `Verified · ${checked.latencyMs}ms` : "Blocked"}
+                              </span>
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="btn ghost xs"
+                                onClick={() => void handleVerifyAttack(atk.id)}
+                                disabled={checkingId === atk.id}
+                              >
+                                {checkingId === atk.id ? "Checking…" : "Verify live"}
+                              </button>
+                            </td>
+                            <td>
+                              {atk.tx ? (
+                                <a href={txUrl(atk.tx)} target="_blank" rel="noreferrer" className="mono link-inline">
+                                  {shortHash(atk.tx, 6, 4)} <Icon name="arrowUpRight" size={13} />
                                 </a>
+                              ) : (
+                                "—"
                               )}
                             </td>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-              }
-            />
-          </Routes>
+              </section>
+            </div>
+          )}
+
+          {/* TAB 4: WALLET & ACTIVITY */}
+          {tab === "wallet" && (
+            <div className="app-stack">
+              <div className="app-page-head">
+                <div>
+                  <h1>Wallet &amp; activity</h1>
+                  <p>Manage your connected Stellar wallet, free test funds, and confirmed transactions.</p>
+                </div>
+                <button type="button" className="btn pri sm" onClick={openModal}>
+                  <Icon name="wallet" size={14} />
+                  <span>{account ? "Switch wallet" : "Connect wallet"}</span>
+                </button>
+              </div>
+
+              <section className="app-card">
+                <div className="app-card-head">
+                  <h2>Connected wallet</h2>
+                  {account ? (
+                    <span className="pill accent">{walletName || "Stellar Wallet"}</span>
+                  ) : (
+                    <span className="pill">Read-only mode</span>
+                  )}
+                </div>
+
+                {account ? (
+                  <div className="vault-metrics" style={{ marginTop: 16 }}>
+                    <div>
+                      <span>Address</span>
+                      <strong className="mono">{shortHash(account.walletAddress, 8, 8)}</strong>
+                    </div>
+                    <div>
+                      <span>Test XLM balance</span>
+                      <strong className="mono tabular">
+                        {walletLive?.xlmBalance ? `${Number(walletLive.xlmBalance).toLocaleString()} XLM` : "Not funded yet"}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Your RWA balance</span>
+                      <strong className="mono tabular">
+                        {walletLive ? formatTokenUnits(walletLive.rwaTotal) : "0"} RWA
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Session</span>
+                      <strong>Secure cookie · zero browser storage</strong>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="app-card-note" style={{ marginTop: 12 }}>
+                    You are viewing live Stellar Testnet data in read-only mode. Click{" "}
+                    <strong>Connect wallet</strong> in the top bar whenever you want to sign live
+                    transactions with Varial (formerly Freighter), xBull, Albedo, or any compatible
+                    Stellar wallet.
+                  </p>
+                )}
+
+                {account && (
+                  <div className="inline-cta-row" style={{ marginTop: 18 }}>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => void handleFaucet()}
+                      disabled={busyAction === "faucet"}
+                    >
+                      <Icon name="plus" size={14} />
+                      <span>{busyAction === "faucet" ? "Sending…" : "Get 10,000 test XLM"}</span>
+                    </button>
+                    <button type="button" className="btn bad sm" onClick={() => void disconnect()}>
+                      <Icon name="logOut" size={14} />
+                      <span>Disconnect</span>
+                    </button>
+                  </div>
+                )}
+              </section>
+
+              <section className="app-card">
+                <div className="app-card-head">
+                  <h2>Your confirmed transactions</h2>
+                  <span className="pill">{savedTxs.length} saved</span>
+                </div>
+                <div className="table-scroll" style={{ marginTop: 14 }}>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Action</th>
+                        <th>Summary</th>
+                        <th>Explorer</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {savedTxs.map((tx) => (
+                        <tr key={tx.tx_hash}>
+                          <td className="mono">{tx.kind}</td>
+                          <td>{tx.summary}</td>
+                          <td>
+                            <a href={txUrl(tx.tx_hash)} target="_blank" rel="noreferrer" className="mono link-inline">
+                              {shortHash(tx.tx_hash, 6, 6)} <Icon name="arrowUpRight" size={13} />
+                            </a>
+                          </td>
+                        </tr>
+                      ))}
+                      {savedTxs.length === 0 && (
+                        <tr>
+                          <td colSpan={3} className="table-secondary">
+                            No transactions signed from this wallet yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          )}
         </main>
       </div>
-
-      {toast && <div className="toast fade-in" role="status">{toast}</div>}
     </div>
   );
 }

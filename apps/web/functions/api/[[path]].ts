@@ -3,7 +3,7 @@
  *
  * 100% live architecture — ZERO seeded balances, ZERO simulated transactions.
  * D1 stores ONLY:
- * - accounts (Freighter G... wallet addresses + theme preference)
+ * - accounts (Stellar G... wallet addresses + theme preference)
  * - sessions (SHA-256 hashes of 32-byte CSPRNG HttpOnly cookie tokens)
  * - auth_challenges (single-use 5-min SEP-0043 Ed25519 nonces)
  * - saved_txs (real on-chain Stellar Testnet transaction hashes submitted by the user)

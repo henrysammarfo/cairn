@@ -1,219 +1,114 @@
-import { useEffect, useState } from "react";
-import { api } from "../lib/api";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Icon, type IconName } from "../components/Icons";
-import { Reveal } from "../components/Motion";
 import { SiteFooter, SiteNav } from "../components/SiteChrome";
-import { TESTNET_MANIFEST, shortHash, txUrl } from "../data/testnet";
+import { Icon } from "../components/Icons";
+import { Reveal } from "../components/Motion";
+import { ArchitectureDiagram } from "../components/ArchitectureDiagram";
+import { TESTNET_MANIFEST, txUrl, shortHash } from "../data/testnet";
 import type { Theme } from "../lib/api";
 
-const ATTACK_COPY: Record<number, { title: string; detail: string; errorName: string }> = {
-  1: {
-    title: "Wrong account reuse",
-    detail: "A signed approval from Vault A was replayed on Vault B.",
-    errorName: "UnknownDelegate",
+const fmt = new Intl.NumberFormat("en-US");
+
+const STEPS = [
+  {
+    id: "lock",
+    num: "01",
+    title: "Lock only what the loan needs",
+    summary:
+      "Need to back a loan with 25% of your treasury? Lock just that 25%. The remaining 75% stays completely free for payroll, vendor bills, and daily operations.",
+    bullets: [
+      "Both your vault and the asset itself enforce the locked share",
+      "Unlocked funds move normally without extra approvals",
+      "Repay the loan and the locked share opens back up right away",
+    ],
   },
-  2: {
-    title: "Reusing an old approval",
-    detail: "A revoked helper tried to spend after an instant epoch bump.",
-    errorName: "EpochRevoked",
+  {
+    id: "helpers",
+    num: "02",
+    title: "Give teammates clear spending limits",
+    summary:
+      "Let finance teammates or automated tools handle routine payouts with strict per-payment and daily caps—without ever handing over full treasury keys.",
+    bullets: [
+      "Set exact per-payment and rolling daily spending limits",
+      "Lock payments to approved department destinations",
+      "Reset all helper access in one click if a key is ever lost",
+    ],
   },
-  3: {
-    title: "Spending past the limit",
-    detail: "A helper tried to move funds beyond its daily spending cap.",
-    errorName: "CapExceeded",
+  {
+    id: "upgrade",
+    num: "03",
+    title: "Upgrade vaults without migrating funds",
+    summary:
+      "Keep dozens of team vaults up to date at once without moving balances or rewriting active loan terms. Vaults that need a frozen version can opt to stay pinned.",
+    bullets: [
+      "Active loan records stay intact across version updates",
+      "Sensitive vaults can pin to a fixed version until ready",
+      "Old helper approvals stop working automatically after an update",
+    ],
   },
-  4: {
-    title: "Moving locked funds",
-    detail: "A transfer attempted to pull shares that were pledged as collateral.",
-    errorName: "InsufficientUnfrozenBalance",
-  },
-  5: {
-    title: "Cashing out without approval",
-    detail: "An unverified address tried to liquidate regulated treasury shares.",
-    errorName: "LiquidatorNotVerified",
-  },
-  6: {
-    title: "Using an old price",
-    detail: "A liquidation call passed a stale price feed past its freshness window.",
-    errorName: "OraclePriceStale",
-  },
-  7: {
-    title: "Running outdated code",
-    detail: "A call targeted an old contract hash right after a fleet upgrade.",
-    errorName: "WasmHashMismatch",
-  },
+];
+
+const ATTACK_EXPLANATIONS: Record<number, { title: string; plain: string }> = {
+  1: { title: "Spending locked funds", plain: "Tried to transfer funds already backing an active loan." },
+  2: { title: "Over-limit helper payout", plain: "A helper tried to send more than their allowed payment cap." },
+  3: { title: "Wrong payment destination", plain: "Tried to route a department payout to an unapproved address." },
+  4: { title: "Using a revoked helper key", plain: "Tried to spend after the vault owner clicked reset access." },
+  5: { title: "Unapproved buyer liquidation", plain: "An unverified account tried to claim underwater loan collateral." },
+  6: { title: "Closing a healthy loan early", plain: "Tried to liquidate a loan that was still safely backed." },
+  7: { title: "Outdated helper after update", plain: "A helper approved on an older vault version tried to spend after an update." },
 };
 
-const STEPS: {
-  id: number;
-  num: string;
-  title: string;
-  summary: string;
-  bullets: string[];
-  badge: string;
-}[] = [
+const COMPARE_ROWS = [
   {
-    id: 0,
-    num: "01",
-    title: "Lock shares",
-    summary: "Pick the exact dollar amount you want to pledge. The rest of your treasury never stops moving.",
-    bullets: [
-      "Lock $2,500 of a $10,000 balance while $7,500 stays ready for payroll and bills",
-      "Enforced on-chain by partial-share freeze rules, not off-chain promises",
-      "Release locked shares back to free balance the moment a pledge closes",
-    ],
-    badge: "Partial-share lock",
+    feature: "Lock part of a balance, keep the rest free",
+    cairn: "Yes — exact amount",
+    multisig: "No — whole account",
+    legacy: "No — separate transfer",
   },
   {
-    id: 1,
-    num: "02",
-    title: "Add safe helpers",
-    summary: "Give teammates and payout bots clear daily limits — and pause or revoke everyone in one click.",
-    bullets: [
-      "Separate daily caps for people and automated bots",
-      "Helpers can only touch free funds, never your locked collateral",
-      "Instant one-step revocation invalidates old approvals immediately",
-    ],
-    badge: "Scoped permissions",
+    feature: "Per-payment & daily helper limits",
+    cairn: "Built in on-chain",
+    multisig: "Manual co-signing",
+    legacy: "Limited",
   },
   {
-    id: 2,
-    num: "03",
-    title: "Upgrade anytime",
-    summary: "Roll out contract upgrades across every vault in a single transaction without losing active pledges.",
-    bullets: [
-      "Live Testnet proof upgraded Vault A and Lien v1 to v2 in one transaction",
-      "Existing pledges stay intact and readable with zero manual migration",
-      "Outdated code hashes are automatically rejected on-chain after upgrade",
-    ],
-    badge: "Zero-downtime fleet upgrade",
-  },
-];
-
-const PERSONAS: { icon: IconName; title: string; body: string }[] = [
-  {
-    icon: "layers",
-    title: "Treasury teams",
-    body: "Borrow against part of your yield-bearing treasury while keeping daily operating cash liquid.",
+    feature: "Instant one-click helper access reset",
+    cairn: "One click, all keys",
+    multisig: "Remove one by one",
+    legacy: "Manual rotation",
   },
   {
-    icon: "shieldCheck",
-    title: "RWA issuers & desks",
-    body: "Keep KYC and compliance checks enforced on every pledge and liquidation without freezing whole wallets.",
+    feature: "Update all vaults without moving funds",
+    cairn: "Yes, with opt-in pinning",
+    multisig: "Migrate manually",
+    legacy: "Re-deploy & migrate",
   },
   {
-    icon: "bot",
-    title: "AI & payout bots",
-    body: "Give automated agents strict daily spending caps on free funds with instant emergency revocation.",
-  },
-  {
-    icon: "code",
-    title: "Stellar developers",
-    body: "Clone a clean Protocol 30 workspace with 50 passing Rust tests, SDK verifiers, and live Testnet proofs.",
-  },
-];
-
-const COMPARISON_ROWS: { feature: string; cairn: string; multisig: string; vault: string }[] = [
-  {
-    feature: "Lock only part of a token balance",
-    cairn: "Yes — exact share",
-    multisig: "No",
-    vault: "All-or-nothing",
-  },
-  {
-    feature: "Keep remaining treasury free for daily bills",
-    cairn: "Yes — instant",
-    multisig: "Manual splits",
-    vault: "Frozen until repaid",
-  },
-  {
-    feature: "Daily caps for teammates & bots",
-    cairn: "Built-in",
-    multisig: "Full key power",
-    vault: "None",
-  },
-  {
-    feature: "Instant one-click revocation of old approvals",
-    cairn: "Yes — O(1) epoch",
-    multisig: "Rotate signers",
-    vault: "Manual unwind",
-  },
-  {
-    feature: "Upgrade vaults without migrating pledges",
-    cairn: "Yes — 1 tx",
-    multisig: "Redeploy",
-    vault: "Unwind & re-lock",
-  },
-  {
-    feature: "Try live on Testnet with $0 real money",
-    cairn: "Yes — Friendbot XLM",
-    multisig: "Manual setup",
-    vault: "Manual setup",
-  },
-];
-
-const ROADMAP = [
-  {
-    stage: "Now · Dec 2026",
-    title: "Protocol 30 Testnet Live",
-    body: "6 optimized contracts live on Stellar Testnet, 7/7 attacks blocked on-chain, live RPC app + Friendbot.",
-    active: true,
-  },
-  {
-    stage: "Q1 2027",
-    title: "External Security Audit",
-    body: "Independent Soroban audit covering partial-freeze liens, epoch revocation, and CAP-85 fleet upgrades.",
-    active: false,
-  },
-  {
-    stage: "Q2 2027",
-    title: "Mainnet Launch",
-    body: "Production deployment on Stellar Mainnet with regulated RWA token issuers and institutional custody adapters.",
-    active: false,
-  },
-  {
-    stage: "H2 2027",
-    title: "100+ Teams & SCF",
-    body: "Open-source core funded via Stellar Community Fund plus optional managed institutional SLAs.",
-    active: false,
+    feature: "Works with any Stellar wallet",
+    cairn: "Varial, xBull, Albedo & more",
+    multisig: "Varies",
+    legacy: "Single wallet lock-in",
   },
 ];
 
 const FAQS = [
   {
-    q: "Do I need to spend real money to try Cairn?",
-    a: "No. Opening /app immediately reads live Stellar Protocol 30 Testnet state with zero login wall. To sign real on-chain transactions, connect Freighter and click Fund 10,000 test XLM via Stellar Friendbot ($0 real money).",
+    q: "Which Stellar wallets work with Cairn?",
+    a: "Cairn auto-detects Varial (formerly Freighter), xBull, Albedo, Rabet, LOBSTR, Hana, Scopuly, HOT Wallet, Klever, OneKey, and Bitget Wallet. Click Connect wallet in the top bar to pick yours.",
   },
   {
-    q: "How do sessions and cookies work? Do you use localStorage?",
-    a: "Zero localStorage or sessionStorage is used anywhere in Cairn. Sessions are stored in Cloudflare D1 as SHA-256 hashes of random 32-byte tokens and sent via HttpOnly, Secure, SameSite=Lax cookies that JavaScript cannot read.",
+    q: "Do I need real money to test Cairn?",
+    a: "No. Cairn runs live on Stellar Testnet with free test funds. You can open the app immediately to inspect live on-chain vaults, or connect any wallet and claim 10,000 free test XLM in one click.",
   },
   {
-    q: "How is my account isolated from other people testing Cairn?",
-    a: "Every Freighter wallet sign-in gets its own isolated account ID in Cloudflare D1. Every single API query filters strictly by the authenticated session's account_id — never from request parameters.",
+    q: "Does Cairn store anything in my browser?",
+    a: "No. Cairn uses zero browser storage for wallet state or balances. Your wallet connection stays in memory only, paired with a secure session cookie while signed in.",
   },
   {
-    q: "Is a Freighter wallet required?",
-    a: "No for browsing — /app loads live Stellar Testnet balances, liens, and safety proofs read-only without a wallet. Connect Freighter only when you want to sign real on-chain Testnet transactions.",
-  },
-  {
-    q: "What happens if I clear my browser cookies or sign out?",
-    a: "Signing out deletes your hashed session row from Cloudflare D1 immediately and expires the HttpOnly cookie. Reconnect Freighter anytime to sign a fresh Ed25519 challenge.",
-  },
-  {
-    q: "Are the smart contracts actually live on Stellar?",
-    a: "Yes. All 6 Soroban Protocol 30 contracts, the v1-to-v2 fleet upgrade, and all 7 blocked adversarial transactions are live on Stellar Testnet and linked directly to stellar.expert.",
-  },
-  {
-    q: "Is Cairn open source?",
-    a: "Yes. Cairn is MIT-licensed with Rust smart contracts, TypeScript SDK, Cloudflare D1 backend, and Mintlify documentation in a clean monorepo.",
+    q: "Are the numbers in the app real or simulated?",
+    a: "100% real. Every balance, locked amount, vault status, and safety proof in Cairn is read directly from live Stellar Testnet contracts and links to the public block explorer.",
   },
 ];
-
-function fmtUsd(n: number): string {
-  return "$" + n.toLocaleString("en-US");
-}
 
 export function LandingPage({
   theme,
@@ -222,148 +117,147 @@ export function LandingPage({
   theme: Theme;
   onToggleTheme: () => void;
 }) {
-  const [lockedPreview, setLockedPreview] = useState(4000);
+  const [total, setTotal] = useState(100_000);
+  const [lockedPct, setLockedPct] = useState(25);
   const [activeStep, setActiveStep] = useState(0);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const [liveLedger, setLiveLedger] = useState<number | null>(null);
 
-  useEffect(() => {
-    api.chainStatus().then((s) => {
-      if (s.ok && s.latestLedger) setLiveLedger(s.latestLedger);
-    }).catch(() => {});
-  }, []);
+  const { locked, free } = useMemo(() => {
+    const l = Math.round((total * lockedPct) / 100);
+    return { locked: l, free: total - l };
+  }, [total, lockedPct]);
 
-  const totalPreview = 10000;
-  const freePreview = totalPreview - lockedPreview;
-  const lockedPct = Math.round((lockedPreview / totalPreview) * 100);
-  const freePct = 100 - lockedPct;
-
+  const attacks = TESTNET_MANIFEST.attacks || [];
   const step = STEPS[activeStep]!;
 
   return (
-    <div className="site-shell">
+    <div className="page-shell">
       <SiteNav theme={theme} onToggleTheme={onToggleTheme} />
 
       <main>
-        {/* 2. HERO */}
+        {/* 1. HERO */}
         <section className="hero-section">
           <div className="container hero-grid">
-            <div className="hero-copy fade-in">
-              <div className="eyebrow">
-                <span className="status-dot" />
-                <span>Live on Stellar Protocol 30 Testnet</span>
-              </div>
+            <div className="hero-copy">
+              <div className="hero-eyebrow">Live on Stellar Testnet</div>
               <h1 className="hero-title">
-                <span className="hero-line">Lock part of your treasury.</span>
-                <span className="hero-line">Keep the rest moving.</span>
+                Lock part of your
+                <br />
+                treasury.
               </h1>
               <p className="hero-sub">
-                Pledge only the shares you choose. The rest stays free for payroll, bills, and
-                helpers with daily limits — 100% live on Stellar Protocol 30 Testnet.
+                Back a loan with just the exact share you need. Keep the rest of your balance free
+                for payroll, vendors, and daily operations—with clear spending limits for your team.
               </p>
-              <div className="hero-ctas">
-                <Link to="/app" className="btn pri">
-                  Open live Testnet app <Icon name="arrowRight" size={16} />
+              <div className="hero-actions">
+                <Link to="/app" className="btn pri lg">
+                  Open app
+                  <Icon name="arrowRight" size={16} />
                 </Link>
-                <Link to="/docs" className="btn sec">
-                  Read the docs
+                <Link to="/architecture" className="btn ghost lg">
+                  How it works
                 </Link>
               </div>
-              <div className="hero-footnote">
-                <Icon name="shieldCheck" size={15} />
-                <span>100% live Testnet RPC · Zero mocks · HttpOnly cookie auth · Zero localStorage</span>
+              <div className="hero-meta">
+                <span>Works with Varial (formerly Freighter), xBull, Albedo &amp; more</span>
+                <span className="hero-meta-sep" aria-hidden="true">·</span>
+                <span>Zero fake balances</span>
               </div>
             </div>
 
-            <div className="hero-card-wrap fade-in">
-              <div className="preview-card">
-                <div className="preview-head">
-                  <div>
-                    <div className="preview-kicker">Interactive treasury split</div>
-                    <div className="preview-total tnum">{fmtUsd(totalPreview)}</div>
-                  </div>
-                  <span className="pill accent">Split calculator</span>
-                </div>
+            {/* Interactive Treasury Split Calculator */}
+            <div className="hero-calc-card">
+              <div className="calc-head">
+                <span className="calc-label">Interactive treasury split</span>
+                <span className="pill accent">Live model</span>
+              </div>
 
-                <div className="split-bar" aria-label="Treasury split">
-                  <div className="split-locked" style={{ width: `${lockedPct}%` }} />
-                  <div className="split-free" style={{ width: `${freePct}%` }} />
+              <div className="calc-numbers">
+                <div className="calc-stat">
+                  <span className="calc-stat-label">Locked for loan</span>
+                  <strong className="calc-stat-value tabular">{fmt.format(locked)}</strong>
+                  <span className="calc-stat-sub">{lockedPct}% protected</span>
                 </div>
-
-                <div className="preview-metrics">
-                  <div className="preview-metric">
-                    <div className="preview-metric-label">
-                      <Icon name="lock" size={14} />
-                      <span>Locked as collateral</span>
-                    </div>
-                    <div className="preview-metric-val tnum">{fmtUsd(lockedPreview)}</div>
-                    <div className="preview-metric-sub tnum">{lockedPct}% pledged</div>
-                  </div>
-                  <div className="preview-metric">
-                    <div className="preview-metric-label">
-                      <Icon name="unlock" size={14} />
-                      <span>Free to use</span>
-                    </div>
-                    <div className="preview-metric-val tnum">{fmtUsd(freePreview)}</div>
-                    <div className="preview-metric-sub tnum">{freePct}% liquid now</div>
-                  </div>
+                <div className="calc-stat">
+                  <span className="calc-stat-label">Free to spend</span>
+                  <strong className="calc-stat-value tabular">{fmt.format(free)}</strong>
+                  <span className="calc-stat-sub">{100 - lockedPct}% liquid now</span>
                 </div>
+              </div>
 
-                <div className="slider-box">
-                  <div className="slider-row">
-                    <span>Drag to preview partial lock</span>
-                    <span className="mono tnum">{fmtUsd(lockedPreview)} locked</span>
+              <div className="calc-bar" aria-label={`${lockedPct}% locked, ${100 - lockedPct}% free`}>
+                <div className="calc-bar-locked" style={{ width: `${lockedPct}%` }} />
+                <div className="calc-bar-free" style={{ width: `${100 - lockedPct}%` }} />
+              </div>
+
+              <div className="calc-controls">
+                <label className="calc-slider-row">
+                  <div className="calc-slider-head">
+                    <span>Treasury size</span>
+                    <span className="mono tabular">{fmt.format(total)} RWA</span>
                   </div>
                   <input
                     type="range"
-                    min={500}
-                    max={9000}
-                    step={500}
-                    value={lockedPreview}
-                    onChange={(e) => setLockedPreview(Number(e.target.value))}
-                    className="range-input"
-                    aria-label="Preview locked treasury amount"
+                    min={10_000}
+                    max={500_000}
+                    step={10_000}
+                    value={total}
+                    onChange={(e) => setTotal(Number(e.target.value))}
                   />
-                </div>
+                </label>
 
-                <div className="preview-footer">
-                  <span className="preview-note">Example split. Active helpers can only touch the {fmtUsd(freePreview)} free balance.</span>
-                  <Link to="/app" className="link sm-link try-live-link">
-                    Try live <Icon name="arrowRight" size={14} />
-                  </Link>
-                </div>
+                <label className="calc-slider-row">
+                  <div className="calc-slider-head">
+                    <span>Share locked as collateral</span>
+                    <span className="mono tabular">{lockedPct}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={90}
+                    step={5}
+                    value={lockedPct}
+                    onChange={(e) => setLockedPct(Number(e.target.value))}
+                  />
+                </label>
+              </div>
+
+              <div className="calc-foot">
+                <span className="calc-foot-note">
+                  Transferring more than {fmt.format(free)} is blocked on-chain.
+                </span>
+                <Link to="/app" className="calc-try-link">
+                  <span>Try live</span>
+                  <Icon name="arrowRight" size={14} />
+                </Link>
               </div>
             </div>
           </div>
         </section>
 
-        {/* 3. LIVE TESTNET PROOF STRIP */}
+        {/* 2. PROOF STRIP */}
         <section className="proof-strip">
           <div className="container proof-strip-grid">
-            <Link to="/architecture" className="proof-stat">
-              <span className="proof-val">Protocol 30</span>
-              <span className="proof-lbl">Stellar Soroban</span>
-            </Link>
-            <Link to="/architecture" className="proof-stat">
-              <span className="proof-val tnum">6 live contracts</span>
-              <span className="proof-lbl">Verified on stellar.expert</span>
-            </Link>
-            <Link to="/security" className="proof-stat">
-              <span className="proof-val tnum">7 / 7 blocked</span>
-              <span className="proof-lbl">Adversarial attacks on-chain</span>
-            </Link>
-            <Link to="/docs" className="proof-stat">
-              <span className="proof-val tnum">50 / 50 tests</span>
-              <span className="proof-lbl">Rust + SDK + D1 API</span>
-            </Link>
-            <Link to="/app" className="proof-stat">
-              <span className="proof-val tnum">{liveLedger ? `Ledger ${liveLedger.toLocaleString()}` : "Live RPC"}</span>
-              <span className="proof-lbl">Queried fresh on load</span>
-            </Link>
+            <div className="proof-item">
+              <strong className="tabular">6</strong>
+              <span>Live verified contracts on Stellar Testnet</span>
+            </div>
+            <div className="proof-item">
+              <strong className="tabular">7 / 7</strong>
+              <span>Real attack attempts blocked on-chain</span>
+            </div>
+            <div className="proof-item">
+              <strong className="tabular">11+</strong>
+              <span>Auto-detected Stellar wallets supported</span>
+            </div>
+            <div className="proof-item">
+              <strong className="tabular">0</strong>
+              <span>Browser storage keys or fake balances</span>
+            </div>
           </div>
         </section>
 
-        {/* 4. PROBLEM -> SOLUTION BENTO GRID */}
+        {/* 3. WHY CAIRN */}
         <section className="section">
           <div className="container">
             <Reveal>
@@ -371,95 +265,51 @@ export function LandingPage({
                 <span className="section-kicker">Why Cairn</span>
                 <h2>Stop freezing your whole treasury for one loan.</h2>
                 <p>
-                  Traditional vaults force an all-or-nothing choice. Cairn separates locked shares,
-                  free cash, helper permissions, and contract upgrades cleanly.
+                  Most crypto treasuries force an all-or-nothing choice: lock the entire account or
+                  move assets into a separate escrow. Cairn keeps everything in one vault with exact,
+                  on-chain boundaries.
                 </p>
               </div>
             </Reveal>
 
-            <div className="bento-grid">
-              <Reveal className="bento-card bento-wide" delayMs={0}>
-                <div className="bento-top">
-                  <span className="bento-icon"><Icon name="lock" size={18} /></span>
-                  <h3>Partial-share locking</h3>
+            <div className="editorial-grid-3">
+              <div className="editorial-card">
+                <div className="editorial-icon">
+                  <Icon name="lock" size={18} />
                 </div>
+                <h3>Partial locking</h3>
                 <p>
-                  Lock the exact amount a lender asks for while the rest of your balance stays
-                  immediately spendable.
+                  Pledge 20,000 of a 100,000 treasury balance. The remaining 80,000 stays unlocked
+                  and ready for daily payments with zero friction.
                 </p>
-                <div className="bento-visual">
-                  <div className="mini-bar-row">
-                    <span>Treasury bills</span>
-                    <span className="mono tnum">$2,500 locked · $7,500 free</span>
-                  </div>
-                  <div className="mini-bar">
-                    <div className="mini-bar-fill" style={{ width: "25%" }} />
-                  </div>
-                </div>
-              </Reveal>
+              </div>
 
-              <Reveal className="bento-card" delayMs={60}>
-                <div className="bento-top">
-                  <span className="bento-icon"><Icon name="users" size={18} /></span>
-                  <h3>Scoped helper limits</h3>
+              <div className="editorial-card">
+                <div className="editorial-icon">
+                  <Icon name="users" size={18} />
                 </div>
+                <h3>Scoped helper limits</h3>
                 <p>
-                  Give finance leads and payout bots strict daily caps on free funds without ever
-                  sharing master keys.
+                  Grant teammates or finance scripts strict per-transaction and daily caps. Reset
+                  all helper access in a single click whenever roles change.
                 </p>
-                <div className="bento-visual">
-                  <div className="mini-chip-row">
-                    <span className="mini-chip"><Icon name="user" size={13} /> Ama · $1,500/day</span>
-                    <span className="mini-chip"><Icon name="bot" size={13} /> Bot · $500/day</span>
-                  </div>
-                </div>
-              </Reveal>
+              </div>
 
-              <Reveal className="bento-card" delayMs={120}>
-                <div className="bento-top">
-                  <span className="bento-icon"><Icon name="zap" size={18} /></span>
-                  <h3>Instant epoch revocation</h3>
+              <div className="editorial-card">
+                <div className="editorial-icon">
+                  <Icon name="layers" size={18} />
                 </div>
+                <h3>Clean fleet upgrades</h3>
                 <p>
-                  Bump your account epoch once to invalidate every old approval immediately — no
-                  per-helper cleanup loop.
+                  Roll out vault improvements across your entire organization without migrating
+                  funds—while letting sensitive vaults stay pinned until ready.
                 </p>
-                <div className="bento-visual">
-                  <div className="mini-status-line">
-                    <span className="mono">epoch 1 → epoch 2</span>
-                    <span className="pill accent">Old keys blocked</span>
-                  </div>
-                </div>
-              </Reveal>
-
-              <Reveal className="bento-card bento-wide" delayMs={180}>
-                <div className="bento-top">
-                  <span className="bento-icon"><Icon name="refresh" size={18} /></span>
-                  <h3>Fleet upgrades that keep pledges alive</h3>
-                </div>
-                <p>
-                  Upgrade every vault and lien contract together in one transaction while existing
-                  pledges stay readable and intact.
-                </p>
-                <div className="bento-visual">
-                  <div className="mini-status-line">
-                    <span className="mono">v1 → v2 · tx {shortHash(TESTNET_MANIFEST.lifecycleTxs?.upgradeFleet)}</span>
-                    <a
-                      href={txUrl(TESTNET_MANIFEST.lifecycleTxs?.upgradeFleet || "")}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="link sm-link"
-                    >
-                      Verify on explorer <Icon name="arrowUpRight" size={13} />
-                    </a>
-                  </div>
-                </div>
-              </Reveal>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* 5. INTERACTIVE 3-STEP WALKTHROUGH */}
+        {/* 4. HOW IT WORKS */}
         <section className="section section-border">
           <div className="container">
             <Reveal>
@@ -469,226 +319,148 @@ export function LandingPage({
               </div>
             </Reveal>
 
-            <div className="steps-tabs" role="tablist" aria-label="How Cairn works">
-              {STEPS.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeStep === s.id}
-                  className={`step-tab ${activeStep === s.id ? "is-active" : ""}`}
-                  onClick={() => setActiveStep(s.id)}
-                >
-                  <span className="mono step-num">{s.num}</span>
-                  <span>{s.title}</span>
-                </button>
-              ))}
-            </div>
+            <div className="steps-layout">
+              <div className="steps-tabs" role="tablist" aria-label="How Cairn works">
+                {STEPS.map((item, idx) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeStep === idx}
+                    className={`step-tab ${activeStep === idx ? "is-active" : ""}`}
+                    onClick={() => setActiveStep(idx)}
+                  >
+                    <span className="step-tab-num mono">{item.num}</span>
+                    <span className="step-tab-title">{item.title}</span>
+                  </button>
+                ))}
+              </div>
 
-            <div className="step-panel fade-in" key={step.id}>
-              <div className="step-panel-copy">
-                <span className="pill">{step.badge}</span>
+              <div className="step-panel">
+                <span className="step-panel-num mono">Step {step.num}</span>
                 <h3>{step.title}</h3>
-                <p className="step-summary">{step.summary}</p>
-                <ul className="step-bullets">
+                <p>{step.summary}</p>
+                <ul className="check-list">
                   {step.bullets.map((b) => (
                     <li key={b}>
-                      <Icon name="check" size={16} className="accent-ic" />
+                      <Icon name="check" size={15} />
                       <span>{b}</span>
                     </li>
                   ))}
                 </ul>
-                <Link to="/app" className="btn pri sm">
-                  Inspect step {step.num} live <Icon name="arrowRight" size={15} />
-                </Link>
-              </div>
-
-              <div className="step-panel-mock">
-                <div className="illus-label">Illustrative example, not a live balance</div>
-                {activeStep === 0 && (
-                  <div className="mock-box">
-                    <div className="mock-row head">
-                      <span>Asset</span>
-                      <span>Locked</span>
-                      <span>Status</span>
-                    </div>
-                    <div className="mock-row">
-                      <span>Treasury bills</span>
-                      <span className="tnum">$2,500</span>
-                      <span className="pill accent">Active</span>
-                    </div>
-                    <div className="mock-row">
-                      <span>Money market fund</span>
-                      <span className="tnum">$1,500</span>
-                      <span className="pill accent">Active</span>
-                    </div>
-                    <div className="mock-row">
-                      <span>Free operating cash</span>
-                      <span className="tnum">$6,000</span>
-                      <span className="pill">Liquid</span>
-                    </div>
-                  </div>
-                )}
-                {activeStep === 1 && (
-                  <div className="mock-box">
-                    <div className="mock-row head">
-                      <span>Helper</span>
-                      <span>Daily cap</span>
-                      <span>State</span>
-                    </div>
-                    <div className="mock-row">
-                      <span>Ama Owusu (Person)</span>
-                      <span className="tnum">$1,500</span>
-                      <span className="pill accent">Active</span>
-                    </div>
-                    <div className="mock-row">
-                      <span>Payout bot (Bot)</span>
-                      <span className="tnum">$500</span>
-                      <span className="pill accent">Active</span>
-                    </div>
-                    <div className="mock-row">
-                      <span>Old signer (Epoch 1)</span>
-                      <span className="tnum">—</span>
-                      <span className="pill">Revoked</span>
-                    </div>
-                  </div>
-                )}
-                {activeStep === 2 && (
-                  <div className="mock-box">
-                    <div className="mock-row head">
-                      <span>Contract</span>
-                      <span>Version</span>
-                      <span>State</span>
-                    </div>
-                    <div className="mock-row">
-                      <span>Vault A</span>
-                      <span className="mono">v1 → v2</span>
-                      <span className="pill accent">Upgraded</span>
-                    </div>
-                    <div className="mock-row">
-                      <span>Lien contract</span>
-                      <span className="mono">v1 → v2</span>
-                      <span className="pill accent">Upgraded</span>
-                    </div>
-                    <div className="mock-row">
-                      <span>Pledge #1</span>
-                      <span className="tnum">Preserved</span>
-                      <span className="pill">Zero downtime</span>
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
           </div>
         </section>
 
-        {/* 6. ON-CHAIN SECURITY MATRIX (ALL 7 LIVE ATTACKS) */}
+        {/* 5. ARCHITECTURE FLOW */}
         <section className="section section-border">
           <div className="container">
             <Reveal>
               <div className="section-head">
-                <span className="section-kicker">Verified on Stellar Testnet</span>
-                <h2>Seven real attacks tried. Seven blocked on-chain.</h2>
+                <span className="section-kicker">Architecture</span>
+                <h2>Built end-to-end for verifiable safety.</h2>
                 <p>
-                  Every failure mode below was executed against our live Protocol 30 contracts and
-                  rejected with an exact contract error code.
+                  Every action flows from your wallet directly to Stellar. Click any layer below to
+                  see what it enforces.
                 </p>
               </div>
             </Reveal>
 
-            <div className="attack-grid">
-              {TESTNET_MANIFEST.attacks.map((atk, idx) => {
-                const copy = ATTACK_COPY[atk.id] || {
-                  title: atk.name,
-                  detail: "Blocked by on-chain contract invariant.",
-                  errorName: "ContractError",
-                };
-                return (
-                  <Reveal key={atk.id} className="attack-card" delayMs={idx * 40}>
-                    <div className="attack-head">
-                      <span className="pill accent">
-                        <Icon name="shieldCheck" size={13} /> Blocked on-chain
-                      </span>
-                      <span className="mono attack-code">
-                        #{atk.contractErrorCode} {copy.errorName}
-                      </span>
-                    </div>
-                    <h3>{copy.title}</h3>
-                    <p>{copy.detail}</p>
-                    <div className="attack-foot">
-                      <span className="mono muted tnum">Ledger {atk.ledger}</span>
-                      {atk.tx && (
-                        <a
-                          href={txUrl(atk.tx)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="link sm-link"
-                        >
-                          View on explorer <Icon name="arrowUpRight" size={13} />
-                        </a>
-                      )}
-                    </div>
-                  </Reveal>
-                );
-              })}
-            </div>
+            <ArchitectureDiagram variant="system" mode="plain" />
           </div>
         </section>
 
-        {/* 7. WHO CAIRN IS FOR */}
+        {/* 6. 7/7 VERIFIED SAFETY PROOFS */}
         <section className="section section-border">
           <div className="container">
             <Reveal>
               <div className="section-head">
-                <span className="section-kicker">Built for real teams</span>
-                <h2>One treasury model, four ways teams use it.</h2>
+                <span className="section-kicker">Proven on Stellar Testnet</span>
+                <h2>Seven real attacks tried. Seven blocked on-chain.</h2>
+                <p>
+                  We didn&apos;t just write unit tests—we executed every failure mode live on Stellar
+                  Testnet and linked every public transaction below.
+                </p>
               </div>
             </Reveal>
 
-            <div className="persona-grid">
-              {PERSONAS.map((p, idx) => (
-                <Reveal key={p.title} className="persona-card" delayMs={idx * 50}>
-                  <span className="bento-icon"><Icon name={p.icon} size={18} /></span>
-                  <h3>{p.title}</h3>
-                  <p>{p.body}</p>
-                </Reveal>
-              ))}
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>What was attempted</th>
+                    <th>Result</th>
+                    <th>Explorer proof</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {attacks.map((atk) => {
+                    const info = ATTACK_EXPLANATIONS[atk.id] || { title: atk.name, plain: atk.name };
+                    return (
+                      <tr key={atk.id}>
+                        <td className="mono">{atk.id}</td>
+                        <td>
+                          <div className="table-primary">{info.title}</div>
+                          <div className="table-secondary">{info.plain}</div>
+                        </td>
+                        <td>
+                          <span className="pill accent">Blocked</span>
+                        </td>
+                        <td>
+                          {atk.tx ? (
+                            <a
+                              href={txUrl(atk.tx)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mono link-inline"
+                            >
+                              {shortHash(atk.tx, 6, 6)}
+                              <Icon name="arrowUpRight" size={13} />
+                            </a>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </div>
         </section>
 
-        {/* 8. COMPARISON TABLE */}
+        {/* 7. COMPARISON */}
         <section className="section section-border">
           <div className="container">
             <Reveal>
               <div className="section-head">
                 <span className="section-kicker">Comparison</span>
-                <h2>How Cairn compares to multi-sig and legacy vaults.</h2>
+                <h2>How Cairn compares to traditional setups.</h2>
               </div>
             </Reveal>
 
-            <div className="table-wrap">
-              <table className="compare-table">
+            <div className="table-scroll">
+              <table className="data-table">
                 <thead>
                   <tr>
                     <th>Capability</th>
-                    <th className="col-cairn">Cairn</th>
-                    <th>Traditional Multi-Sig</th>
-                    <th>All-or-Nothing Vaults</th>
+                    <th>Cairn</th>
+                    <th>Standard multi-sig</th>
+                    <th>Legacy lockbox</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {COMPARISON_ROWS.map((row) => (
+                  {COMPARE_ROWS.map((row) => (
                     <tr key={row.feature}>
-                      <td>{row.feature}</td>
-                      <td className="col-cairn">
-                        <span className="inline-check">
-                          <Icon name="check" size={15} className="accent-ic" />
-                          <span>{row.cairn}</span>
-                        </span>
+                      <td className="table-primary">{row.feature}</td>
+                      <td>
+                        <strong className="compare-win">{row.cairn}</strong>
                       </td>
-                      <td className="muted">{row.multisig}</td>
-                      <td className="muted">{row.vault}</td>
+                      <td className="table-secondary">{row.multisig}</td>
+                      <td className="table-secondary">{row.legacy}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -697,40 +469,13 @@ export function LandingPage({
           </div>
         </section>
 
-        {/* 9. HONEST ROADMAP & OPEN BUSINESS MODEL */}
+        {/* 8. FAQ */}
         <section className="section section-border">
-          <div className="container">
-            <Reveal>
-              <div className="section-head">
-                <span className="section-kicker">Roadmap &amp; sustainability</span>
-                <h2>Transparent path from Testnet to institutional Mainnet.</h2>
-                <p>
-                  The Testnet app and open-source self-hosted stack are always $0. Post-audit Mainnet
-                  revenue comes from optional managed institutional tiers and basis-point settlement
-                  tooling — never hidden fees.
-                </p>
-              </div>
-            </Reveal>
-
-            <div className="roadmap-grid">
-              {ROADMAP.map((r, idx) => (
-                <Reveal key={r.stage} className={`roadmap-card ${r.active ? "is-active" : ""}`} delayMs={idx * 50}>
-                  <span className="mono roadmap-stage">{r.stage}</span>
-                  <h3>{r.title}</h3>
-                  <p>{r.body}</p>
-                </Reveal>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 10. FAQ ACCORDION */}
-        <section className="section section-border">
-          <div className="container container-narrow">
+          <div className="container narrow">
             <Reveal>
               <div className="section-head center">
                 <span className="section-kicker">Questions</span>
-                <h2>Plain answers on sessions, security, and testing.</h2>
+                <h2>Plain answers before you dive in.</h2>
               </div>
             </Reveal>
 
@@ -741,14 +486,14 @@ export function LandingPage({
                   <div key={item.q} className={`faq-item ${isOpen ? "is-open" : ""}`}>
                     <button
                       type="button"
-                      className="faq-trigger"
-                      aria-expanded={isOpen}
+                      className="faq-q"
                       onClick={() => setOpenFaq(isOpen ? null : idx)}
+                      aria-expanded={isOpen}
                     >
                       <span>{item.q}</span>
-                      <Icon name="chevronDown" size={18} className="faq-chevron" />
+                      <Icon name={isOpen ? "minus" : "plus"} size={16} />
                     </button>
-                    {isOpen && <div className="faq-body">{item.a}</div>}
+                    {isOpen && <p className="faq-a">{item.a}</p>}
                   </div>
                 );
               })}
@@ -756,29 +501,29 @@ export function LandingPage({
           </div>
         </section>
 
-        {/* 11. FINAL HIGH-CONTRAST CTA BAND */}
+        {/* 9. FINAL CTA */}
         <section className="cta-band">
           <div className="container cta-band-in">
             <div>
-              <h2>Test Cairn in ten seconds.</h2>
+              <h2>Try Cairn live in ten seconds.</h2>
               <p>
-                Inspect live Stellar Protocol 30 contracts immediately, or connect Freighter and
-                fund 10,000 test XLM with Friendbot to deploy your own live Vault.
+                Inspect real Stellar Testnet vaults right away, or connect any Stellar wallet to
+                create your own vault with free test funds.
               </p>
             </div>
-            <div className="hero-ctas">
-              <Link to="/app" className="btn pri">
-                Open live Testnet app <Icon name="arrowRight" size={16} />
+            <div className="cta-band-actions">
+              <Link to="/app" className="btn pri lg">
+                Open app
+                <Icon name="arrowRight" size={16} />
               </Link>
-              <Link to="/docs" className="btn sec">
-                Read the docs
+              <Link to="/docs" className="btn ghost lg">
+                Docs
               </Link>
             </div>
           </div>
         </section>
       </main>
 
-      {/* 12. MULTI-COLUMN FOOTER */}
       <SiteFooter />
     </div>
   );

@@ -10,6 +10,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { TESTNET_MANIFEST } from "../data/testnet";
 import { api } from "./api";
+import { signTransactionWithActiveWallet } from "./wallet";
 
 const server = new rpc.Server(TESTNET_MANIFEST.rpcUrl || "https://soroban-testnet.stellar.org");
 
@@ -33,11 +34,6 @@ async function signSubmitAndRecord(
   kind: string,
   summary: string
 ): Promise<SubmittedTxResult> {
-  const freighter = typeof window !== "undefined" ? window.freighterApi : undefined;
-  if (!freighter?.signTransaction) {
-    throw new Error("Freighter extension is required to sign live Stellar Testnet transactions.");
-  }
-
   const account = await server.getAccount(walletAddress);
   const rawTx = new TransactionBuilder(account, {
     fee: "100000",
@@ -48,20 +44,12 @@ async function signSubmitAndRecord(
     .build();
 
   const prepared = await server.prepareTransaction(rawTx);
-  const signedRes = await freighter.signTransaction(prepared.toXDR(), {
-    networkPassphrase: Networks.TESTNET,
-    address: walletAddress,
-  });
-
-  const signedXdr = typeof signedRes === "string" ? signedRes : signedRes?.signedTxXdr;
-  if (!signedXdr) {
-    throw new Error("Transaction signing was cancelled in Freighter.");
-  }
+  const signedXdr = await signTransactionWithActiveWallet(prepared.toXDR(), walletAddress);
 
   const parsedSigned = TransactionBuilder.fromXDR(signedXdr, Networks.TESTNET);
   const sendRes = await server.sendTransaction(parsedSigned);
   if (sendRes.status === "ERROR") {
-    throw new Error("Soroban RPC rejected transaction submission.");
+    throw new Error("Stellar Testnet rejected the transaction submission.");
   }
 
   const txHash = sendRes.hash;
@@ -93,8 +81,8 @@ async function signSubmitAndRecord(
 }
 
 /**
- * Permissionless on-chain deployment: instantiates a brand-new live Cairn Vault v2 contract
- * directly from the verified Testnet WASM hash, owned by the connected Freighter wallet.
+ * Permissionless on-chain deployment: creates a new live Cairn Vault on Stellar Testnet
+ * owned by the connected wallet.
  */
 export async function deployPersonalVaultOnTestnet(walletAddress: string): Promise<SubmittedTxResult> {
   const wasmHashHex = TESTNET_MANIFEST.contracts.accountV2?.wasmHash!;
@@ -119,12 +107,12 @@ export async function deployPersonalVaultOnTestnet(walletAddress: string): Promi
     walletAddress,
     op,
     "deploy_vault",
-    `Deployed live Cairn Vault v2 for ${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}`
+    `Created live Cairn Vault for ${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}`
   );
 }
 
 /**
- * Calls bump_epoch() live on a user's deployed Cairn Vault to revoke all prior delegate approvals in O(1).
+ * Resets access on a user's deployed Cairn Vault so all prior helper approvals stop working immediately.
  */
 export async function bumpVaultEpochOnTestnet(
   walletAddress: string,
@@ -135,12 +123,12 @@ export async function bumpVaultEpochOnTestnet(
     walletAddress,
     contract.call("bump_epoch"),
     "bump_epoch",
-    `Bumped O(1) revocation epoch on vault ${vaultContractId.slice(0, 6)}…${vaultContractId.slice(-4)}`
+    `Reset helper access on vault ${vaultContractId.slice(0, 6)}…${vaultContractId.slice(-4)}`
   );
 }
 
 /**
- * Calls freeze() or unfreeze() live on a user's deployed Cairn Vault.
+ * Pauses or resumes a user's deployed Cairn Vault live on-chain.
  */
 export async function toggleVaultFreezeOnTestnet(
   walletAddress: string,
@@ -152,6 +140,6 @@ export async function toggleVaultFreezeOnTestnet(
     walletAddress,
     contract.call(freeze ? "freeze" : "unfreeze"),
     freeze ? "freeze_vault" : "unfreeze_vault",
-    `${freeze ? "Froze" : "Unfroze"} vault ${vaultContractId.slice(0, 6)}…${vaultContractId.slice(-4)}`
+    `${freeze ? "Paused" : "Resumed"} vault ${vaultContractId.slice(0, 6)}…${vaultContractId.slice(-4)}`
   );
 }

@@ -10,3 +10,13 @@ Each Cairn Vault account stores a monotonically increasing `epoch: u64` alongsid
 - **Daily caps:** Any transfer exceeding `daily_cap` reverts with `ContractError(#11 CapExceeded)`.
 - **Cross-account replay protection:** Signed payloads bind the exact vault contract ID (`ContractError(#4 UnknownDelegate)`).
 - **O(1) instant revocation:** Calling `bump_epoch()` invalidates every prior delegate approval in a single storage write (`ContractError(#5 EpochRevoked)`).
+
+
+## O(1) Epoch Revocation Flow
+
+```mermaid
+flowchart LR
+  O["Vault Owner"] -->|"bump_epoch()"| E["Epoch Counter N -> N+1"]
+  E -->|"Any prior helper key"| C{"epoch < current<br/>or stale WASM hash?"}
+  C -->|"Yes"| B["Rejected On-Chain<br/>Zero funds moved"]
+```

@@ -12,3 +12,24 @@ unfrozen_balance = total_balance - frozen_balance
 ```
 
 Every `transfer` and `transfer_from` checks `amount <= unfrozen_balance`. Attempting to move locked shares reverts on-chain with `ContractError(#4 InsufficientUnfrozenBalance)` (verified live on Stellar Testnet ledger `6404977`).
+
+
+## End-to-End Flow
+
+```mermaid
+flowchart LR
+  W["Any Stellar Wallet<br/>Varial (formerly Freighter) · xBull · Albedo · +8"]
+  API["Cairn Web + Pages Functions<br/>Memory-only Kit · HttpOnly D1 Sessions"]
+  F["cairn_factory<br/>CAP-85 Beacon & Fleet"]
+  V["cairn_account_v2<br/>Vaults · Delegates · O(1) Epoch"]
+  L["cairn_lien v2 + cairn_rwa_token<br/>Partial Freeze · CAP-86 · KYC Guard"]
+  RPC[("Stellar Protocol 30 Testnet<br/>soroban-testnet.stellar.org")]
+
+  W -->|"SEP-0043 sign-in & TX signing"| API
+  API -->|"Real saved_txs & HttpOnly cookie"| W
+  W -->|"Signed Soroban TXs"| F
+  F -->|"Deploy & atomic upgrade"| V
+  V -->|"Partial collateral lock & checks"| L
+  L -->|"Live state & 7/7 attack proofs"| RPC
+  RPC -.->|"Live RPC reads (zero mocks)"| API
+```

@@ -9,7 +9,7 @@ Cairn uses **zero `localStorage` and zero `sessionStorage`** anywhere in the app
 
 ## Cookie & Token Model
 
-1. On successful `POST /api/auth/verify` (Freighter sign-in), the server generates 32 random CSPRNG bytes.
+1. On successful `POST /api/auth/verify` (multi-wallet SEP-0043 sign-in via Varial / Stellar Wallets Kit V3), the server generates 32 random CSPRNG bytes.
 2. Only `SHA-256(token)` is stored in Cloudflare D1 (`sessions.id_hash`). The raw token is never persisted server-side.
 3. The browser receives `Set-Cookie: cairn_session=<raw>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800`.
 4. Theme polarity uses a separate first-party cookie (`cairn_theme`) synced to `accounts.theme`.

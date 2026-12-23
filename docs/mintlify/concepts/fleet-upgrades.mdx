@@ -10,3 +10,13 @@ Cairn's `cairn_factory` contract coordinates deterministic fleet upgrades across
 - **Live Testnet upgrade TX:** `a23e32d9ed0b41a6d90467f84a51479189ea9caaac87fb0311ad01a6d9b05aa4`
 - **State preservation:** Pledge #1 created on v1 remains readable on v2, and Pledge #2 is created seamlessly on v2.
 - **Stale WASM rejection:** Calling with the pre-upgrade WASM hash immediately reverts with `ContractError(#15 WasmHashMismatch)`.
+
+
+## CAP-85 Fleet Upgrade Flow
+
+```mermaid
+flowchart TD
+  F["cairn_factory Beacon"] -->|"upgrade_fleet(new_wasm)"| A["Unpinned Vaults<br/>Upgrade atomically"]
+  F -.->|"Skipped"| P["Pinned Vaults<br/>Stay isolated until opt-in"]
+  A -->|"CAP-86 optional fields"| L["Existing v1 Liens<br/>Read seamlessly as v2"]
+```

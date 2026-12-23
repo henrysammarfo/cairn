@@ -55,7 +55,7 @@ export const DOC_PAGES: DocPage[] = [
         type: "callout",
         variant: "info",
         title: "Try Cairn immediately with $0 deposit",
-        body: "Open /app to read live Stellar Protocol 30 Testnet contracts immediately with zero login wall. Connect Freighter and click Fund 10,000 test XLM via Friendbot to deploy your own live Vault v2 on-chain.",
+        body: "Open /app to read live Stellar Protocol 30 Testnet contracts immediately with zero login wall. Connect Varial (formerly Freighter), xBull, Albedo, or any compatible Stellar wallet via our memory-only Stellar Wallets Kit V3 modal and click Get 10,000 test XLM to deploy your own live Vault v2 on-chain.",
       },
       { type: "h2", id: "what-cairn-solves", text: "What Cairn solves" },
       {
@@ -110,8 +110,8 @@ export const DOC_PAGES: DocPage[] = [
         type: "steps",
         items: [
           {
-            title: "Inspect live Testnet state or connect Freighter",
-            body: "Click Open app to read live Vault A, Vault B, Lien #1 & #2, and Factory state directly from soroban-testnet.stellar.org. Connect Freighter and click Fund 10,000 test XLM to deploy your own live Vault.",
+            title: "Inspect live Testnet state or connect any Stellar wallet",
+            body: "Click Open app to read live Vault A, Vault B, Lien #1 & #2, and Factory state directly from soroban-testnet.stellar.org. Click Connect wallet to auto-detect Varial (formerly Freighter), xBull, Albedo, Rabet, LOBSTR, and more, then claim 10,000 test XLM to deploy your own live Vault.",
           },
           {
             title: "Clone and install dependencies",
