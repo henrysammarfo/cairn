@@ -1,4 +1,5 @@
 import {
+  Account,
   Address,
   Contract,
   Networks,
@@ -32,7 +33,8 @@ async function signSubmitAndRecord(
   walletAddress: string,
   operation: ReturnType<Contract["call"]>,
   kind: string,
-  summary: string
+  summary: string,
+  summaryFromResult?: (returnValue: unknown) => string | null
 ): Promise<SubmittedTxResult> {
   const account = await server.getAccount(walletAddress);
   const rawTx = new TransactionBuilder(account, {
@@ -74,7 +76,8 @@ async function signSubmitAndRecord(
   }
 
   try {
-    await api.saveTx({ txHash, kind, summary });
+    const enriched = summaryFromResult ? summaryFromResult(returnValue) : null;
+    await api.saveTx({ txHash, kind, summary: enriched ?? summary });
   } catch {}
 
   return { txHash, status: finalStatus, returnValue };
@@ -107,7 +110,11 @@ export async function deployPersonalVaultOnTestnet(walletAddress: string): Promi
     walletAddress,
     op,
     "deploy_vault",
-    `Created live Cairn Vault for ${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}`
+    `Created live Cairn Vault for ${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}`,
+    (created) =>
+      typeof created === "string" && /^C[A-Z2-7]{55}$/.test(created)
+        ? `Created live Cairn Vault ${created}`
+        : null
   );
 }
 
@@ -142,4 +149,68 @@ export async function toggleVaultFreezeOnTestnet(
     freeze ? "freeze_vault" : "unfreeze_vault",
     `${freeze ? "Paused" : "Resumed"} vault ${vaultContractId.slice(0, 6)}…${vaultContractId.slice(-4)}`
   );
+}
+
+// Read-only simulation source (the same null account the live snapshot reader uses).
+const READONLY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+const CONTRACT_ID_RE = /\bC[A-Z2-7]{55}\b/;
+
+/**
+ * Reads the vault owner and live paused state straight from the vault contract.
+ */
+export async function readVaultOwnershipOnTestnet(
+  vaultContractId: string
+): Promise<{ owner: string | null; frozen: boolean | null }> {
+  try {
+    const contract = new Contract(vaultContractId);
+    const tx = new TransactionBuilder(new Account(READONLY_SOURCE, "0"), {
+      fee: "100",
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(contract.call("config"))
+      .setTimeout(30)
+      .build();
+    const sim = await server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationSuccess(sim) && sim.result?.retval) {
+      const cfg = scValToNative(sim.result.retval) as Record<string, unknown> | null;
+      const owner = cfg && typeof cfg.root_admin === "string" ? cfg.root_admin : null;
+      const frozen = cfg && typeof cfg.frozen === "boolean" ? cfg.frozen : null;
+      return { owner, frozen };
+    }
+  } catch {}
+  return { owner: null, frozen: null };
+}
+
+/**
+ * Finds the vault this wallet created most recently, using the wallet's own saved
+ * transaction history (synced across devices) plus live Stellar Testnet reads.
+ * Newer records carry the vault address in the saved summary; older records are
+ * resolved from the live transaction result while Testnet still keeps it.
+ * A candidate only counts if the vault contract itself names this wallet as owner.
+ */
+export async function findMyVaultOnTestnet(
+  walletAddress: string,
+  savedTxs: { tx_hash: string; kind: string; summary: string }[]
+): Promise<{ id: string; frozen: boolean | null } | null> {
+  const deploys = savedTxs.filter((t) => t.kind === "deploy_vault");
+  for (const rec of deploys) {
+    let candidate = rec.summary.match(CONTRACT_ID_RE)?.[0] ?? null;
+    if (!candidate) {
+      try {
+        const tx = await server.getTransaction(rec.tx_hash);
+        if (tx.status === rpc.Api.GetTransactionStatus.SUCCESS && tx.returnValue) {
+          const v = scValToNative(tx.returnValue);
+          if (typeof v === "string" && /^C[A-Z2-7]{55}$/.test(v)) candidate = v;
+        }
+      } catch {
+        candidate = null;
+      }
+    }
+    if (!candidate) continue;
+    const state = await readVaultOwnershipOnTestnet(candidate);
+    if (state.owner && state.owner.toUpperCase() === walletAddress.toUpperCase()) {
+      return { id: candidate, frozen: state.frozen };
+    }
+  }
+  return null;
 }

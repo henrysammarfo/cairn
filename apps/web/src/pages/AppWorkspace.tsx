@@ -18,6 +18,8 @@ import {
 import {
   bumpVaultEpochOnTestnet,
   deployPersonalVaultOnTestnet,
+  findMyVaultOnTestnet,
+  readVaultOwnershipOnTestnet,
   toggleVaultFreezeOnTestnet,
 } from "../lib/tx";
 import { TESTNET_MANIFEST, accountUrl, contractUrl, shortHash, txUrl } from "../data/testnet";
@@ -30,6 +32,19 @@ const NAV_ITEMS: { id: TabId; label: string; icon: IconName }[] = [
   { id: "safety", label: "Safety Checks", icon: "shieldCheck" },
   { id: "wallet", label: "Wallet & Activity", icon: "wallet" },
 ];
+
+const TX_KIND_LABELS: Record<string, string> = {
+  deploy_vault: "Created vault",
+  bump_epoch: "Reset helper access",
+  freeze_vault: "Paused vault",
+  unfreeze_vault: "Resumed vault",
+};
+
+function plainTxKind(kind: string): string {
+  if (TX_KIND_LABELS[kind]) return TX_KIND_LABELS[kind];
+  const words = kind.replace(/[_-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Transaction";
+}
 
 const ATTACK_LABELS: Record<number, { title: string; summary: string }> = {
   1: { title: "Spending locked funds", summary: "Transferring more than the unlocked share is blocked." },
@@ -88,6 +103,8 @@ export function AppWorkspace({
   const [editingAddress, setEditingAddress] = useState<string | null>(null);
   const [myVaultId, setMyVaultId] = useState<string | null>(null);
   const [myVaultFrozen, setMyVaultFrozen] = useState(false);
+  const [myVaultLookupDone, setMyVaultLookupDone] = useState(false);
+  const [accountDataLoaded, setAccountDataLoaded] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [liveChecks, setLiveChecks] = useState<Record<number, LiveAttackCheckResult>>({});
   const [checkingId, setCheckingId] = useState<number | null>(null);
@@ -139,6 +156,7 @@ export function AppWorkspace({
     } finally {
       if (activeWalletRef.current === addr) {
         setWalletLoading(false);
+        setAccountDataLoaded(true);
       }
     }
   }, []);
@@ -156,8 +174,32 @@ export function AppWorkspace({
       setEditingAddress(null);
       setLabelName("");
       setLabelNote("");
+      setMyVaultId(null);
+      setMyVaultFrozen(false);
+      setMyVaultLookupDone(false);
+      setAccountDataLoaded(false);
     }
   }, [account, loadAccountData]);
+
+  // Restore this wallet's own vault (and its live paused state) after reload,
+  // sign-out/sign-in, or sign-in on another phone, from its synced activity.
+  useEffect(() => {
+    const addr = account?.walletAddress;
+    if (!addr || myVaultId || myVaultLookupDone) return;
+    if (walletLoading || !accountDataLoaded) return;
+    let cancelled = false;
+    void findMyVaultOnTestnet(addr, savedTxs).then((found) => {
+      if (cancelled || activeWalletRef.current !== addr) return;
+      if (found) {
+        setMyVaultId(found.id);
+        setMyVaultFrozen(found.frozen === true);
+      }
+      setMyVaultLookupDone(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [account, savedTxs, walletLoading, accountDataLoaded, myVaultId, myVaultLookupDone]);
 
   const labelByAddress = useMemo(() => {
     const map = new Map<string, VaultLabelRecord>();
@@ -253,7 +295,7 @@ export function AppWorkspace({
   const handleExportCsv = () => {
     const rows: string[][] = [
       ["RecordType", "Timestamp", "ActionOrLabel", "TargetOrHash", "Details"],
-      ...savedTxs.map((tx) => ["Transaction", tx.created_at, tx.kind, tx.tx_hash, tx.summary]),
+      ...savedTxs.map((tx) => ["Transaction", tx.created_at, plainTxKind(tx.kind), tx.tx_hash, tx.summary]),
       ...vaultLabels.map((lbl) => ["VaultLabel", lbl.updated_at, lbl.label, lbl.target_address, lbl.note]),
     ];
     if (rows.length === 1) {
@@ -306,6 +348,7 @@ export function AppWorkspace({
       const createdId = typeof res.returnValue === "string" ? res.returnValue : null;
       if (createdId) setMyVaultId(createdId);
       setMyVaultFrozen(false);
+      setMyVaultLookupDone(true);
       notify("ok", `Live vault created on Stellar Testnet (${shortHash(res.txHash, 6, 4)}).`);
       await Promise.all([loadAccountData(addr), loadNetwork()]);
     } catch (e: any) {
@@ -318,8 +361,11 @@ export function AppWorkspace({
   const handleResetAccess = async () => {
     const addr = requireWallet("Connect a wallet first to reset helper access.");
     if (!addr) return;
-    const targetVault = myVaultId || snapshot?.vaultA.id;
-    if (!targetVault) return;
+    const targetVault = myVaultId;
+    if (!targetVault) {
+      push("info", "Create your own vault first. Helper access can only be reset on a vault you own.");
+      return;
+    }
     setBusyAction("reset");
     try {
       const res = await bumpVaultEpochOnTestnet(addr, targetVault);
@@ -335,11 +381,15 @@ export function AppWorkspace({
   const handleTogglePause = async () => {
     const addr = requireWallet("Connect a wallet first to pause this vault.");
     if (!addr) return;
-    const targetVault = myVaultId || snapshot?.vaultA.id;
-    if (!targetVault) return;
+    const targetVault = myVaultId;
+    if (!targetVault) {
+      push("info", "Create your own vault first. Only a vault you own can be paused or resumed.");
+      return;
+    }
     setBusyAction("pause");
     try {
-      const nextFrozen = !myVaultFrozen;
+      const live = await readVaultOwnershipOnTestnet(targetVault);
+      const nextFrozen = !(live.frozen ?? myVaultFrozen);
       const res = await toggleVaultFreezeOnTestnet(addr, targetVault, nextFrozen);
       setMyVaultFrozen(nextFrozen);
       notify("ok", `Vault ${nextFrozen ? "paused" : "resumed"} on-chain (${shortHash(res.txHash, 6, 4)}).`);
@@ -489,7 +539,10 @@ export function AppWorkspace({
             <div className="app-crumb">
               <span className="app-crumb-root">Cairn</span>
               <span className="app-crumb-sep">/</span>
-              <strong>{currentNavLabel}</strong>
+              <strong className={`app-crumb-current ${tab === "wallet" ? "has-short" : ""}`}>
+                <span className="app-crumb-full">{currentNavLabel}</span>
+                {tab === "wallet" && <span className="app-crumb-short">Wallet</span>}
+              </strong>
             </div>
             {snapshot && (
               <span className="app-ledger-badge mono tabular">
@@ -637,11 +690,34 @@ export function AppWorkspace({
                 <section className="app-card">
                   <div className="app-card-head">
                     <h2>Live vault controls</h2>
-                    {myVaultId && <span className="pill">Your vault ready</span>}
+                    <span className="app-card-pills">
+                      <span className="pill accent">Enforced on-chain</span>
+                      {myVaultId && <span className="pill">Your vault ready</span>}
+                    </span>
                   </div>
                   <p className="app-card-note" style={{ marginTop: 4 }}>
-                    Sign real transactions on Stellar Testnet with your connected wallet.
+                    Sign real transactions on Stellar Testnet with your connected wallet. Every vault
+                    creation, helper access reset, and pause or resume runs directly inside the Stellar
+                    smart contracts, and no database can override those rules.
                   </p>
+                  {account && (
+                    <p className="app-card-note vault-target-note">
+                      {myVaultId ? (
+                        <>
+                          Acting on your vault{" "}
+                          <a href={contractUrl(myVaultId)} target="_blank" rel="noreferrer" className="mono link-inline">
+                            {shortHash(myVaultId, 6, 4)}
+                          </a>{" "}
+                          · currently{" "}
+                          <strong>{myVaultFrozen ? "Paused" : "Active"}</strong> on-chain
+                        </>
+                      ) : myVaultLookupDone && !walletLoading ? (
+                        "No vault found for this wallet yet. Create my vault first, then reset helper access or pause it."
+                      ) : (
+                        "Checking Stellar Testnet for your vault…"
+                      )}
+                    </p>
+                  )}
                   <div className="action-btn-grid">
                     <button
                       type="button"
@@ -1061,7 +1137,10 @@ export function AppWorkspace({
               <section className="app-card">
                 <div className="app-card-head">
                   <h2>Settings &amp; session security</h2>
-                  <span className="pill">{account ? "Synced to wallet" : "Local session"}</span>
+                  <span className="app-card-pills">
+                    <span className="pill">Off-chain settings · Web session</span>
+                    {account && <span className="pill">Synced to wallet</span>}
+                  </span>
                 </div>
                 <div className="settings-list" style={{ marginTop: 14 }}>
                   <div className="settings-row">
@@ -1101,7 +1180,12 @@ export function AppWorkspace({
                     <div>
                       <div className="table-primary">Sign out all devices</div>
                       <div className="table-secondary">
-                        Immediately revoke every active Cairn session cookie for this wallet across all phones and browsers.
+                        Ends your Cairn web logins on every phone and browser (no fee). To revoke staff or
+                        bot keys inside the smart contract itself, use{" "}
+                        <button type="button" className="link-inline link-button" onClick={() => setTab("overview")}>
+                          Reset helper access
+                        </button>{" "}
+                        in Overview.
                       </div>
                     </div>
                     <button
@@ -1120,9 +1204,12 @@ export function AppWorkspace({
               <section className="app-card">
                 <div className="app-card-head">
                   <div>
-                    <h2>Personal vault labels &amp; notes</h2>
+                    <div className="app-card-head-inline">
+                      <h2>Personal vault labels &amp; notes</h2>
+                      <span className="pill">Private · off-chain</span>
+                    </div>
                     <p className="app-card-note" style={{ marginTop: 4 }}>
-                      Give any vault a friendly name (like "Payroll Treasury"). Private to your wallet and synced across devices — never alters on-chain data.
+                      Give any vault a friendly name (like "Payroll Treasury"). Private to your wallet and never published on the blockchain. Synced across your devices and never alters on-chain data.
                     </p>
                   </div>
                   <span className="pill">{vaultLabels.length} saved</span>
@@ -1296,7 +1383,7 @@ export function AppWorkspace({
                     <tbody>
                       {savedTxs.map((tx) => (
                         <tr key={tx.tx_hash}>
-                          <td className="mono">{tx.kind}</td>
+                          <td>{plainTxKind(tx.kind)}</td>
                           <td>{tx.summary}</td>
                           <td>
                             <a href={txUrl(tx.tx_hash)} target="_blank" rel="noreferrer" className="mono link-inline">
