@@ -20,7 +20,11 @@ const READONLY_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWH
 export interface LiveLienItem {
   id: number;
   borrower: string;
-  lender: string;
+  collateralAmount: bigint;
+  frozenAmount: bigint;
+  borrowedAmount: bigint;
+  maxLtvBps: number | null;
+  status: number;
   amount: bigint;
   active: boolean;
   raw: Record<string, unknown>;
@@ -60,6 +64,7 @@ export interface LiveTestnetSnapshot {
   maxOracleAge: number | null;
   vaultA: LiveVaultSnapshot;
   vaultB: LiveVaultSnapshot;
+  borrowerAccount: LiveVaultSnapshot | null;
   liens: LiveLienItem[];
 }
 
@@ -177,15 +182,48 @@ export async function fetchLiveTestnetSnapshot(): Promise<LiveTestnetSnapshot> {
     [2, lien2],
   ] as const) {
     if (rec && typeof rec === "object") {
+      const collateralAmount = toBigIntSafe(rec.collateral_amount ?? rec.amount ?? rec.principal);
+      const frozenAmount = toBigIntSafe(rec.frozen_amount ?? collateralAmount);
+      const borrowedAmount = toBigIntSafe(rec.borrowed_amount ?? 0n);
+      const status = toNumSafe(rec.status) ?? 1;
       liens.push({
         id,
         borrower: String(rec.borrower ?? ""),
-        lender: String(rec.lender ?? ""),
-        amount: toBigIntSafe(rec.amount ?? rec.collateral_amount ?? rec.principal),
-        active: Boolean(rec.active ?? true),
+        collateralAmount,
+        frozenAmount,
+        borrowedAmount,
+        maxLtvBps: toNumSafe(rec.max_ltv_bps),
+        status,
+        amount: collateralAmount,
+        active: status === 1,
         raw: rec,
       });
     }
+  }
+
+  // Read live RWA balance & frozen collateral for the active lien borrower account
+  const primaryBorrower = liens.find((l) => l.borrower && l.borrower !== vaultAId && l.borrower !== vaultBId)?.borrower;
+  let borrowerAccount: LiveVaultSnapshot | null = null;
+  if (primaryBorrower) {
+    const bAddrVal = new Address(primaryBorrower).toScVal();
+    const [bTotal, bFrozen, bUnfrozen, bVerified] = await Promise.all([
+      simulateReadOnly<bigint>(rwaId, "balance", [bAddrVal]),
+      simulateReadOnly<bigint>(rwaId, "frozen_balance", [bAddrVal]),
+      simulateReadOnly<bigint>(rwaId, "unfrozen_balance", [bAddrVal]),
+      simulateReadOnly<boolean>(rwaId, "is_verified", [bAddrVal]),
+    ]);
+    borrowerAccount = {
+      id: primaryBorrower,
+      label: "Borrower Treasury (Active Loans)",
+      version: null,
+      epoch: null,
+      beaconEpoch: null,
+      frozen: false,
+      totalBalance: toBigIntSafe(bTotal),
+      frozenBalance: toBigIntSafe(bFrozen),
+      unfrozenBalance: toBigIntSafe(bUnfrozen),
+      verified: typeof bVerified === "boolean" ? bVerified : null,
+    };
   }
 
   return {
@@ -199,6 +237,7 @@ export async function fetchLiveTestnetSnapshot(): Promise<LiveTestnetSnapshot> {
     maxOracleAge: toNumSafe(maxOracleAge),
     vaultA,
     vaultB,
+    borrowerAccount,
     liens,
   };
 }

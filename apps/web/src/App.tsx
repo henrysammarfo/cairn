@@ -1,20 +1,32 @@
 import { useEffect, useState } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { api, readThemeCookie, writeThemeCookie, type Theme } from "./lib/api";
-import { WalletProvider } from "./lib/wallet";
-import { WalletModal } from "./components/WalletModal";
-import { ToastProvider } from "./components/Toast";
+import { Route, Routes, useLocation } from "react-router-dom";
 import { LandingPage } from "./pages/LandingPage";
 import { AppWorkspace } from "./pages/AppWorkspace";
 import { DocsPortal } from "./pages/DocsPortal";
 import {
   ArchitecturePage,
   ChangelogPage,
+  NotFoundPage,
   PricingPage,
   PrivacyPage,
   SecurityPage,
   TermsPage,
 } from "./pages/MarketingPages";
+import { WalletModal } from "./components/WalletModal";
+import { ToastProvider } from "./components/Toast";
+import { api, type Theme } from "./lib/api";
+import { WalletProvider, useWallet } from "./lib/wallet";
+
+function readThemeCookie(): Theme {
+  if (typeof document === "undefined") return "dark";
+  const m = document.cookie.match(/(?:^|;\s*)cairn_theme=(dark|light)/);
+  return m && m[1] === "light" ? "light" : "dark";
+}
+
+function writeThemeCookie(theme: Theme) {
+  if (typeof document === "undefined") return;
+  document.cookie = `cairn_theme=${theme}; Path=/; Max-Age=31536000; SameSite=Lax`;
+}
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -24,7 +36,8 @@ function ScrollToTop() {
   return null;
 }
 
-export function App() {
+function AppShell() {
+  const { account } = useWallet();
   const [theme, setTheme] = useState<Theme>(() => readThemeCookie());
 
   useEffect(() => {
@@ -36,12 +49,13 @@ export function App() {
   const toggleTheme = () => {
     const next: Theme = theme === "dark" ? "light" : "dark";
     setTheme(next);
-    api.saveTheme(next).catch(() => {});
+    if (account) {
+      api.saveTheme(next).catch(() => {});
+    }
   };
 
   return (
-    <ToastProvider>
-    <WalletProvider>
+    <>
       <ScrollToTop />
       <WalletModal />
       <Routes>
@@ -56,9 +70,18 @@ export function App() {
         <Route path="/changelog" element={<ChangelogPage theme={theme} onToggleTheme={toggleTheme} />} />
         <Route path="/privacy" element={<PrivacyPage theme={theme} onToggleTheme={toggleTheme} />} />
         <Route path="/terms" element={<TermsPage theme={theme} onToggleTheme={toggleTheme} />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage theme={theme} onToggleTheme={toggleTheme} />} />
       </Routes>
-    </WalletProvider>
+    </>
+  );
+}
+
+export function App() {
+  return (
+    <ToastProvider>
+      <WalletProvider>
+        <AppShell />
+      </WalletProvider>
     </ToastProvider>
   );
 }

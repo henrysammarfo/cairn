@@ -227,6 +227,259 @@ export async function verifyStellarMessageSignature(
   }
 }
 
+const STELLAR_TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
+const AUTH_DATA_NAME = "cairn_auth";
+const ENVELOPE_TYPE_TX = 2;
+const KEY_TYPE_ED25519 = 0;
+const PRECOND_TIME = 1;
+const MEMO_NONE = 0;
+const OP_MANAGE_DATA = 10;
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+  return btoa(bin);
+}
+
+function base64ToBytes(b64: string): Uint8Array | null {
+  try {
+    const bin = atob(b64.trim());
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function concatBytes(parts: Uint8Array[]): Uint8Array {
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) {
+    out.set(p, off);
+    off += p.length;
+  }
+  return out;
+}
+
+function xdrU32(n: number): Uint8Array {
+  const b = new Uint8Array(4);
+  new DataView(b.buffer).setUint32(0, n >>> 0, false);
+  return b;
+}
+
+function xdrU64(n: bigint): Uint8Array {
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigUint64(0, n, false);
+  return b;
+}
+
+function xdrOpaque(data: Uint8Array): Uint8Array {
+  const pad = (4 - (data.length % 4)) % 4;
+  return concatBytes([xdrU32(data.length), data, new Uint8Array(pad)]);
+}
+
+/**
+ * Builds an unsigned SEP-0010-style Stellar Testnet auth TransactionEnvelope XDR:
+ * - sourceAccount = user's G... public key
+ * - fee = 100 stroops, seqNum = 0 (guaranteed non-executable on Stellar)
+ * - timeBounds = [issuedAtSec - 60, expiresAtSec]
+ * - 1 ManageData operation: key="cairn_auth", value=nonce
+ */
+export function buildStellarAuthTransactionXdr(
+  walletAddress: string,
+  nonce: string,
+  issuedAtSec: number,
+  expiresAtSec: number
+): string {
+  const pubkey = decodeStellarPublicKey(walletAddress);
+  if (!pubkey) throw new Error("Invalid Stellar public key");
+  const enc = new TextEncoder();
+  const minTime = BigInt(Math.max(0, Math.floor(issuedAtSec) - 60));
+  const maxTime = BigInt(Math.max(1, Math.floor(expiresAtSec)));
+
+  const txBody = concatBytes([
+    xdrU32(KEY_TYPE_ED25519),
+    pubkey,
+    xdrU32(100), // standard base fee (non-executable because seqNum = 0)
+    xdrU64(0n), // seqNum = 0
+    xdrU32(PRECOND_TIME),
+    xdrU64(minTime),
+    xdrU64(maxTime),
+    xdrU32(MEMO_NONE),
+    xdrU32(1), // 1 operation
+    xdrU32(0), // operation.sourceAccount = None
+    xdrU32(OP_MANAGE_DATA),
+    xdrOpaque(enc.encode(AUTH_DATA_NAME)),
+    xdrU32(1), // dataValue present
+    xdrOpaque(enc.encode(nonce)),
+    xdrU32(0), // TransactionExt = 0
+  ]);
+
+  const envelope = concatBytes([
+    xdrU32(ENVELOPE_TYPE_TX),
+    txBody,
+    xdrU32(0), // 0 signatures
+  ]);
+  return bytesToBase64(envelope);
+}
+
+class XdrReader {
+  bytes: Uint8Array;
+  private view: DataView;
+  offset = 0;
+  constructor(bytes: Uint8Array) {
+    this.bytes = bytes;
+    this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  remaining(): number {
+    return this.bytes.length - this.offset;
+  }
+  u32(): number {
+    if (this.remaining() < 4) throw new Error("XDR EOF u32");
+    const v = this.view.getUint32(this.offset, false);
+    this.offset += 4;
+    return v;
+  }
+  u64(): bigint {
+    if (this.remaining() < 8) throw new Error("XDR EOF u64");
+    const v = this.view.getBigUint64(this.offset, false);
+    this.offset += 8;
+    return v;
+  }
+  fixed(len: number): Uint8Array {
+    if (this.remaining() < len) throw new Error("XDR EOF fixed");
+    const out = this.bytes.subarray(this.offset, this.offset + len);
+    this.offset += len;
+    return out;
+  }
+  opaque(maxLen = 256): Uint8Array {
+    const len = this.u32();
+    if (len > maxLen) throw new Error("XDR opaque too large");
+    const pad = (4 - (len % 4)) % 4;
+    if (this.remaining() < len + pad) throw new Error("XDR EOF opaque");
+    const out = this.bytes.subarray(this.offset, this.offset + len);
+    this.offset += len + pad;
+    return out;
+  }
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!;
+  return diff === 0;
+}
+
+/**
+ * Cryptographically verifies a wallet-signed SEP-0010-style ManageData auth
+ * TransactionEnvelope XDR against the exact wallet public key, Testnet network
+ * passphrase, sequence 0, valid timeBounds, and expected single-use nonce.
+ */
+export async function verifyStellarAuthTransactionSignature(
+  walletAddress: string,
+  expectedNonce: string,
+  signedTxXdr: string,
+  nowSec = Math.floor(Date.now() / 1000)
+): Promise<boolean> {
+  const pubkey = decodeStellarPublicKey(walletAddress);
+  if (!pubkey || typeof signedTxXdr !== "string" || signedTxXdr.length < 40) return false;
+  const raw = base64ToBytes(signedTxXdr);
+  if (!raw || raw.length < 100 || raw.length > 4096) return false;
+
+  try {
+    const r = new XdrReader(raw);
+    if (r.u32() !== ENVELOPE_TYPE_TX) return false;
+
+    const txStart = r.offset;
+    // sourceAccount
+    if (r.u32() !== KEY_TYPE_ED25519) return false;
+    const srcPub = r.fixed(32);
+    if (!bytesEqual(srcPub, pubkey)) return false;
+
+    // fee + seqNum (must be 0 so it can never be submitted on-chain)
+    const _fee = r.u32();
+    const seqNum = r.u64();
+    if (seqNum !== 0n) return false;
+
+    // preconditions (must be PRECOND_TIME with valid non-expired bounds)
+    if (r.u32() !== PRECOND_TIME) return false;
+    const minTime = r.u64();
+    const maxTime = r.u64();
+    const nowBig = BigInt(nowSec);
+    if (maxTime === 0n || maxTime < minTime) return false;
+    if (nowBig > maxTime || nowBig + 120n < minTime) return false;
+
+    // memo must be MEMO_NONE
+    if (r.u32() !== MEMO_NONE) return false;
+
+    // exactly 1 ManageData operation
+    if (r.u32() !== 1) return false;
+    const hasOpSrc = r.u32();
+    if (hasOpSrc === 1) {
+      if (r.u32() !== KEY_TYPE_ED25519) return false;
+      if (!bytesEqual(r.fixed(32), pubkey)) return false;
+    } else if (hasOpSrc !== 0) {
+      return false;
+    }
+
+    if (r.u32() !== OP_MANAGE_DATA) return false;
+    const dec = new TextDecoder("utf-8", { fatal: true });
+    const dataName = dec.decode(r.opaque(64));
+    if (dataName !== AUTH_DATA_NAME) return false;
+    if (r.u32() !== 1) return false;
+    const dataValue = dec.decode(r.opaque(64));
+    if (dataValue !== expectedNonce) return false;
+
+    // TransactionExt must be 0
+    if (r.u32() !== 0) return false;
+    const txEnd = r.offset;
+
+    // signatures array
+    const sigCount = r.u32();
+    if (sigCount < 1 || sigCount > 20) return false;
+    const sigs: { hint: Uint8Array; sig: Uint8Array }[] = [];
+    for (let i = 0; i < sigCount; i++) {
+      const hint = r.fixed(4);
+      const sig = r.opaque(64);
+      if (sig.length !== 64) return false;
+      sigs.push({ hint, sig });
+    }
+    if (r.remaining() !== 0) return false;
+
+    const txBytes = raw.subarray(txStart, txEnd);
+    const networkId = new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(STELLAR_TESTNET_PASSPHRASE))
+    );
+    const tagged = concatBytes([networkId, xdrU32(ENVELOPE_TYPE_TX), txBytes]);
+    const txHash = new Uint8Array(await crypto.subtle.digest("SHA-256", tagged));
+
+    const key = await crypto.subtle.importKey(
+      "raw",
+      pubkey as BufferSource,
+      { name: "Ed25519" },
+      false,
+      ["verify"]
+    );
+    const expectedHint = pubkey.subarray(28, 32);
+    for (const { hint, sig } of sigs) {
+      if (!bytesEqual(hint, expectedHint)) continue;
+      const ok = await crypto.subtle.verify(
+        { name: "Ed25519" },
+        key,
+        sig as BufferSource,
+        txHash as BufferSource
+      );
+      if (ok) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 function sanitizeAccount(a: AccountRow) {
   return {
     id: a.id,
@@ -409,7 +662,14 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       .bind(nonce, walletAddress, message, expires.toISOString())
       .run();
 
-    return json({ nonce, message, expiresAt: expires.toISOString() });
+    const transactionXdr = buildStellarAuthTransactionXdr(
+      walletAddress,
+      nonce,
+      Math.floor(now.getTime() / 1000),
+      Math.floor(expires.getTime() / 1000)
+    );
+
+    return json({ nonce, message, transactionXdr, expiresAt: expires.toISOString() });
   }
 
   // POST /api/auth/verify
@@ -418,13 +678,15 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       walletAddress?: string;
       nonce?: string;
       signature?: string;
+      signedTxXdr?: string;
     }>(request);
 
     const walletAddress = typeof body?.walletAddress === "string" ? body.walletAddress.trim() : "";
     const nonce = typeof body?.nonce === "string" ? body.nonce.trim() : "";
     const signature = typeof body?.signature === "string" ? body.signature.trim() : "";
+    const signedTxXdr = typeof body?.signedTxXdr === "string" ? body.signedTxXdr.trim() : "";
 
-    if (!decodeStellarPublicKey(walletAddress) || !nonce || !signature) {
+    if (!decodeStellarPublicKey(walletAddress) || !nonce || (!signature && !signedTxXdr)) {
       return json({ error: "Missing or invalid wallet verification fields" }, 400);
     }
 
@@ -445,7 +707,9 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       return json({ error: "Sign-in challenge expired or already used" }, 401);
     }
 
-    const validSig = await verifyStellarMessageSignature(walletAddress, challenge.message, signature);
+    const validSig = signedTxXdr
+      ? await verifyStellarAuthTransactionSignature(walletAddress, challenge.nonce, signedTxXdr)
+      : await verifyStellarMessageSignature(walletAddress, challenge.message, signature);
     if (!validSig) {
       return json({ error: "Invalid Ed25519 signature for challenge" }, 401);
     }

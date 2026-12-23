@@ -71,11 +71,11 @@ export const api = {
   chainStatus: () => apiFetch<ChainStatusResponse>("/api/chain/status"),
   me: () => apiFetch<{ authenticated: boolean; account?: AccountInfo }>("/api/auth/me"),
   challenge: (walletAddress: string) =>
-    apiFetch<{ nonce: string; message: string; expiresAt: string }>("/api/auth/challenge", {
+    apiFetch<{ nonce: string; message: string; transactionXdr: string; expiresAt: string }>("/api/auth/challenge", {
       method: "POST",
       body: JSON.stringify({ walletAddress }),
     }),
-  verify: (payload: { walletAddress: string; nonce: string; signature: string }) =>
+  verify: (payload: { walletAddress: string; nonce: string; signature?: string; signedTxXdr?: string }) =>
     apiFetch<{ authenticated: boolean; account: AccountInfo }>("/api/auth/verify", {
       method: "POST",
       body: JSON.stringify(payload),

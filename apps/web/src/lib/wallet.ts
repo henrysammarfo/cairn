@@ -206,18 +206,49 @@ export async function connectWalletAndSignIn(walletId: string): Promise<{
     throw new Error("Wallet did not return a valid Stellar address.");
   }
 
-  const { nonce, message } = await api.challenge(walletAddress);
-  const signed = await kit.signMessage(message, {
-    networkPassphrase: Networks.TESTNET,
-    address: walletAddress,
-  });
+  const { nonce, message, transactionXdr } = await api.challenge(walletAddress);
 
-  const signature = signed?.signedMessage;
-  if (!signature) {
-    throw new Error("Sign-in request was cancelled in your wallet.");
+  const isUnsupportedSignMessage = (err: unknown): boolean => {
+    const e = err as { code?: number; message?: string } | null;
+    if (e && e.code === -3) return true;
+    const msg = String(e?.message || err || "");
+    return /does not support|not supported|unsupported|signMessage/i.test(msg);
+  };
+
+  const signViaTransaction = async () => {
+    const txRes = await kit.signTransaction(transactionXdr, {
+      networkPassphrase: Networks.TESTNET,
+      address: walletAddress,
+    });
+    const signedTxXdr = txRes?.signedTxXdr;
+    if (!signedTxXdr) {
+      throw new Error("Sign-in request was cancelled in your wallet.");
+    }
+    return api.verify({ walletAddress, nonce, signedTxXdr });
+  };
+
+  let verified: { authenticated: boolean; account: AccountInfo };
+  if (walletId === ALBEDO_ID) {
+    verified = await signViaTransaction();
+  } else {
+    try {
+      const signed = await kit.signMessage(message, {
+        networkPassphrase: Networks.TESTNET,
+        address: walletAddress,
+      });
+      const signature = signed?.signedMessage;
+      if (!signature) {
+        throw new Error("Sign-in request was cancelled in your wallet.");
+      }
+      verified = await api.verify({ walletAddress, nonce, signature });
+    } catch (err) {
+      if (isUnsupportedSignMessage(err)) {
+        verified = await signViaTransaction();
+      } else {
+        throw err;
+      }
+    }
   }
-
-  const verified = await api.verify({ walletAddress, nonce, signature });
   activeWalletId = walletId;
   activeAddress = walletAddress;
 

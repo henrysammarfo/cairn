@@ -137,6 +137,16 @@ export function ArchitecturePage({
   );
 }
 
+const SECURITY_ATTACK_LABELS: Record<number, string> = {
+  1: "Cross-vault replay",
+  2: "Old team key after reset",
+  3: "Exceeds spending cap",
+  4: "Frozen share transfer",
+  5: "Unverified buyer liquidation",
+  6: "Outdated price feed",
+  7: "Old contract version",
+};
+
 export function SecurityPage({
   theme,
   onToggleTheme,
@@ -199,7 +209,7 @@ export function SecurityPage({
               {attacks.map((atk) => (
                 <tr key={atk.id}>
                   <td className="mono">{atk.id}</td>
-                  <td className="table-primary">{atk.name}</td>
+                  <td className="table-primary">{SECURITY_ATTACK_LABELS[atk.id] || atk.name}</td>
                   <td>
                     <span className="pill accent">Blocked on-chain</span>
                   </td>
@@ -451,6 +461,35 @@ export function TermsPage({
           kind. Review the open-source repository before integrating any contract into production
           systems.
         </p>
+      </div>
+    </PageWrap>
+  );
+}
+
+export function NotFoundPage({
+  theme,
+  onToggleTheme,
+}: {
+  theme: Theme;
+  onToggleTheme: () => void;
+}) {
+  return (
+    <PageWrap
+      theme={theme}
+      onToggleTheme={onToggleTheme}
+      kicker="404"
+      title="Page not found"
+      subtitle="The page you asked for does not exist or may have moved."
+    >
+      <div className="not-found-actions" style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 8 }}>
+        <Link to="/" className="btn pri md">
+          <Icon name="arrowLeft" size={15} />
+          <span>Back to home</span>
+        </Link>
+        <Link to="/app" className="btn ghost md">
+          <span>Open app</span>
+          <Icon name="arrowRight" size={15} />
+        </Link>
       </div>
     </PageWrap>
   );

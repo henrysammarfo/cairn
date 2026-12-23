@@ -55,6 +55,10 @@ export function contractUrl(id: string): string {
   return `https://stellar.expert/explorer/testnet/contract/${id}`;
 }
 
+export function accountUrl(addr: string): string {
+  return `https://stellar.expert/explorer/testnet/account/${addr}`;
+}
+
 export function shortHash(value: string | null | undefined, head = 6, tail = 6): string {
   if (!value) return "—";
   if (value.length <= head + tail + 3) return value;

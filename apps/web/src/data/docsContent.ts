@@ -52,6 +52,10 @@ export const DOC_PAGES: DocPage[] = [
     description: "Partial-share treasury locking, scoped helpers, and CAP-85 fleet upgrades on Stellar Protocol 30.",
     blocks: [
       {
+        type: "p",
+        text: "Cairn lets a team lock only the exact slice of its Stellar treasury needed to back a loan—so the rest stays free for payroll and bills. These docs cover both the everyday workflow and the full Stellar Protocol 30 smart-contract specification.",
+      },
+      {
         type: "callout",
         variant: "info",
         title: "Try Cairn immediately with $0 deposit",
@@ -106,6 +110,10 @@ export const DOC_PAGES: DocPage[] = [
     title: "Quickstart",
     description: "Inspect live Stellar Protocol 30 Testnet contracts immediately or run pnpm e2e:live locally in 2 minutes.",
     blocks: [
+      {
+        type: "p",
+        text: "You can inspect live Stellar Testnet vaults right in your browser with no sign-up, or connect any Stellar wallet to claim free test XLM and deploy your own vault in under two minutes.",
+      },
       {
         type: "steps",
         items: [

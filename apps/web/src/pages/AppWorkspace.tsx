@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CairnLogo } from "../components/Logo";
 import { Icon, type IconName } from "../components/Icons";
 import { SlideDrawer } from "../components/SlideDrawer";
@@ -20,7 +20,7 @@ import {
   deployPersonalVaultOnTestnet,
   toggleVaultFreezeOnTestnet,
 } from "../lib/tx";
-import { TESTNET_MANIFEST, contractUrl, shortHash, txUrl } from "../data/testnet";
+import { TESTNET_MANIFEST, accountUrl, contractUrl, shortHash, txUrl } from "../data/testnet";
 
 type TabId = "overview" | "vaults" | "safety" | "wallet";
 
@@ -49,7 +49,21 @@ export function AppWorkspace({
   onToggleTheme: () => void;
 }) {
   const { account, walletName, openModal, disconnect } = useWallet();
-  const [tab, setTab] = useState<TabId>("overview");
+  const location = useLocation();
+  const navigate = useNavigate();
+  const tab: TabId = (() => {
+    const seg = location.pathname.replace(/^\/app\/?/, "").split("/")[0]?.toLowerCase() || "";
+    if (seg === "vaults" || seg === "safety" || seg === "wallet") return seg;
+    const qp = new URLSearchParams(location.search).get("tab")?.toLowerCase();
+    if (qp === "vaults" || qp === "safety" || qp === "wallet") return qp;
+    return "overview";
+  })();
+  const setTab = useCallback(
+    (next: TabId) => {
+      navigate(next === "overview" ? "/app" : `/app/${next}`);
+    },
+    [navigate]
+  );
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [snapshot, setSnapshot] = useState<LiveTestnetSnapshot | null>(null);
@@ -106,9 +120,9 @@ export function AppWorkspace({
     }
   }, [account, loadAccountData]);
 
-  const requireWallet = (): string | null => {
+  const requireWallet = (reason: string): string | null => {
     if (!account) {
-      push("info", "Connect a wallet first to sign this action on Stellar Testnet.");
+      push("info", reason);
       openModal();
       return null;
     }
@@ -116,7 +130,7 @@ export function AppWorkspace({
   };
 
   const handleFaucet = async () => {
-    const addr = requireWallet();
+    const addr = requireWallet("Connect a wallet first to fund your wallet with 10,000 test XLM.");
     if (!addr) return;
     setBusyAction("faucet");
     try {
@@ -131,7 +145,7 @@ export function AppWorkspace({
   };
 
   const handleCreateVault = async () => {
-    const addr = requireWallet();
+    const addr = requireWallet("Connect a wallet first to create your vault on Stellar Testnet.");
     if (!addr) return;
     setBusyAction("deploy");
     try {
@@ -149,7 +163,7 @@ export function AppWorkspace({
   };
 
   const handleResetAccess = async () => {
-    const addr = requireWallet();
+    const addr = requireWallet("Connect a wallet first to reset helper access.");
     if (!addr) return;
     const targetVault = myVaultId || snapshot?.vaultA.id;
     if (!targetVault) return;
@@ -166,7 +180,7 @@ export function AppWorkspace({
   };
 
   const handleTogglePause = async () => {
-    const addr = requireWallet();
+    const addr = requireWallet("Connect a wallet first to pause this vault.");
     if (!addr) return;
     const targetVault = myVaultId || snapshot?.vaultA.id;
     if (!targetVault) return;
@@ -199,10 +213,14 @@ export function AppWorkspace({
 
   const vaultA = snapshot?.vaultA;
   const vaultB = snapshot?.vaultB;
-  const totalBalance = (vaultA?.totalBalance || 0n) + (vaultB?.totalBalance || 0n);
-  const totalLocked = (vaultA?.frozenBalance || 0n) + (vaultB?.frozenBalance || 0n);
-  const totalFree = (vaultA?.unfrozenBalance || 0n) + (vaultB?.unfrozenBalance || 0n);
-  const lockedPct = totalBalance > 0n ? Number((totalLocked * 100n) / totalBalance) : 0;
+  const borrowerAccount = snapshot?.borrowerAccount;
+  const trackedHolders = [vaultA, vaultB, borrowerAccount].filter((v): v is NonNullable<typeof v> => Boolean(v));
+  const totalBalance = trackedHolders.reduce((sum, v) => sum + v.totalBalance, 0n);
+  const totalLocked = trackedHolders.reduce((sum, v) => sum + v.frozenBalance, 0n);
+  const totalFree = trackedHolders.reduce((sum, v) => sum + v.unfrozenBalance, 0n);
+  const activeLienCount = (snapshot?.liens || []).filter((l) => l.active).length;
+  const lockedPct = totalBalance > 0n ? Math.round(Number((totalLocked * 1000n) / totalBalance) / 10) : 0;
+  const explorerHref = (id: string) => (id.startsWith("G") ? accountUrl(id) : contractUrl(id));
 
   const currentNavLabel = NAV_ITEMS.find((i) => i.id === tab)?.label || "Overview";
 
@@ -406,14 +424,14 @@ export function AppWorkspace({
                   <strong className="kpi-val tabular">
                     {loading ? "—" : formatTokenUnits(totalBalance)}
                   </strong>
-                  <span className="kpi-sub">RWA tokens across active vaults</span>
+                  <span className="kpi-sub">RWA tokens across {trackedHolders.length || 3} live accounts</span>
                 </div>
                 <div className="kpi-card">
                   <span className="kpi-label">Locked for Loans</span>
                   <strong className="kpi-val tabular">
                     {loading ? "—" : formatTokenUnits(totalLocked)}
                   </strong>
-                  <span className="kpi-sub">{lockedPct}% protected on-chain</span>
+                  <span className="kpi-sub">{lockedPct}% locked across {activeLienCount || 2} active loans</span>
                 </div>
                 <div className="kpi-card">
                   <span className="kpi-label">Free to Spend</span>
@@ -423,11 +441,13 @@ export function AppWorkspace({
                   <span className="kpi-sub">Liquid for payroll &amp; bills</span>
                 </div>
                 <div className="kpi-card">
-                  <span className="kpi-label">Access Version</span>
+                  <span className="kpi-label">Safety rules</span>
                   <strong className="kpi-val tabular">
-                    {loading ? "—" : `v${vaultA?.version ?? 2} · #${vaultA?.epoch ?? 3}`}
+                    {loading ? "—" : `v${vaultA?.version ?? 2}`}
                   </strong>
-                  <span className="kpi-sub">Fleet version #{snapshot?.factoryBeaconEpoch ?? 2}</span>
+                  <span className="kpi-sub">
+                    Team keys reset {vaultA?.epoch ?? 3} times · Fleet v{snapshot?.factoryBeaconEpoch ?? 2}
+                  </span>
                 </div>
               </div>
 
@@ -531,22 +551,22 @@ export function AppWorkspace({
                       </tr>
                     </thead>
                     <tbody>
-                      {[vaultA, vaultB].filter(Boolean).map((v) => (
-                        <tr key={v!.id}>
+                      {trackedHolders.map((v) => (
+                        <tr key={v.id}>
                           <td>
-                            <div className="table-primary">{v!.label}</div>
-                            <div className="table-secondary mono">{shortHash(v!.id, 6, 6)}</div>
+                            <div className="table-primary">{v.label}</div>
+                            <div className="table-secondary mono">{shortHash(v.id, 6, 6)}</div>
                           </td>
-                          <td className="mono tabular">{formatTokenUnits(v!.totalBalance)}</td>
-                          <td className="mono tabular">{formatTokenUnits(v!.frozenBalance)}</td>
-                          <td className="mono tabular">{formatTokenUnits(v!.unfrozenBalance)}</td>
+                          <td className="mono tabular">{formatTokenUnits(v.totalBalance)}</td>
+                          <td className="mono tabular">{formatTokenUnits(v.frozenBalance)}</td>
+                          <td className="mono tabular">{formatTokenUnits(v.unfrozenBalance)}</td>
                           <td>
-                            <span className={`pill ${v!.frozen ? "bad" : "accent"}`}>
-                              {v!.frozen ? "Paused" : "Active"}
+                            <span className={`pill ${v.frozen ? "bad" : "accent"}`}>
+                              {v.frozen ? "Paused" : "Active"}
                             </span>
                           </td>
                           <td>
-                            <a href={contractUrl(v!.id)} target="_blank" rel="noreferrer" className="link-inline">
+                            <a href={explorerHref(v.id)} target="_blank" rel="noreferrer" className="link-inline">
                               Inspect <Icon name="arrowUpRight" size={13} />
                             </a>
                           </td>
@@ -584,37 +604,43 @@ export function AppWorkspace({
               </div>
 
               <div className="app-grid-2">
-                {[vaultA, vaultB].filter(Boolean).map((v) => (
-                  <section key={v!.id} className="app-card">
+                {trackedHolders.map((v) => (
+                  <section key={v.id} className="app-card">
                     <div className="app-card-head">
                       <div>
-                        <h2>{v!.label}</h2>
-                        <span className="mono table-secondary">{shortHash(v!.id, 8, 8)}</span>
+                        <h2>{v.label}</h2>
+                        <span className="mono table-secondary">{shortHash(v.id, 8, 8)}</span>
                       </div>
-                      <span className={`pill ${v!.frozen ? "bad" : "accent"}`}>
-                        {v!.frozen ? "Paused" : "Active"}
+                      <span className={`pill ${v.frozen ? "bad" : "accent"}`}>
+                        {v.frozen ? "Paused" : "Active"}
                       </span>
                     </div>
                     <div className="vault-metrics">
                       <div>
                         <span>Total balance</span>
-                        <strong className="mono tabular">{formatTokenUnits(v!.totalBalance)} RWA</strong>
+                        <strong className="mono tabular">{formatTokenUnits(v.totalBalance)} RWA</strong>
                       </div>
                       <div>
                         <span>Locked for loans</span>
-                        <strong className="mono tabular">{formatTokenUnits(v!.frozenBalance)} RWA</strong>
+                        <strong className="mono tabular">{formatTokenUnits(v.frozenBalance)} RWA</strong>
                       </div>
                       <div>
                         <span>Free to spend</span>
-                        <strong className="mono tabular">{formatTokenUnits(v!.unfrozenBalance)} RWA</strong>
+                        <strong className="mono tabular">{formatTokenUnits(v.unfrozenBalance)} RWA</strong>
                       </div>
                       <div>
-                        <span>Access version</span>
-                        <strong className="mono tabular">v{v!.version ?? 2} · #{v!.epoch ?? 1}</strong>
+                        <span>Safety rules</span>
+                        <strong className="mono tabular">
+                          {v.version !== null
+                            ? `v${v.version} · ${v.epoch ?? 1} reset${(v.epoch ?? 1) === 1 ? "" : "s"}`
+                            : v.verified
+                              ? "Verified holder"
+                              : "Standard"}
+                        </strong>
                       </div>
                     </div>
                     <div style={{ marginTop: 16 }}>
-                      <a href={contractUrl(v!.id)} target="_blank" rel="noreferrer" className="btn ghost xs">
+                      <a href={explorerHref(v.id)} target="_blank" rel="noreferrer" className="btn ghost xs">
                         View on Stellar Expert <Icon name="arrowUpRight" size={13} />
                       </a>
                     </div>
@@ -625,7 +651,7 @@ export function AppWorkspace({
               <section className="app-card">
                 <div className="app-card-head">
                   <h2>On-chain loan collateral records</h2>
-                  <span className="pill">{snapshot?.liens.length ?? 0} records</span>
+                  <span className="pill">{snapshot?.liens.length ?? 0} active · {formatTokenUnits(totalLocked)} RWA locked</span>
                 </div>
                 <div className="table-scroll" style={{ marginTop: 14 }}>
                   <table className="data-table">
@@ -633,8 +659,9 @@ export function AppWorkspace({
                       <tr>
                         <th>ID</th>
                         <th>Borrower</th>
-                        <th>Lender</th>
-                        <th>Locked amount</th>
+                        <th>Borrowed</th>
+                        <th>Collateral locked</th>
+                        <th>Max LTV</th>
                         <th>State</th>
                       </tr>
                     </thead>
@@ -642,9 +669,14 @@ export function AppWorkspace({
                       {(snapshot?.liens || []).map((l) => (
                         <tr key={l.id}>
                           <td className="mono">#{l.id}</td>
-                          <td className="mono">{shortHash(l.borrower, 6, 6)}</td>
-                          <td className="mono">{shortHash(l.lender, 6, 6)}</td>
-                          <td className="mono tabular">{formatTokenUnits(l.amount)} RWA</td>
+                          <td>
+                            <a href={explorerHref(l.borrower)} target="_blank" rel="noreferrer" className="mono link-inline">
+                              {shortHash(l.borrower, 6, 6)} <Icon name="arrowUpRight" size={12} />
+                            </a>
+                          </td>
+                          <td className="mono tabular">{formatTokenUnits(l.borrowedAmount)} RWA</td>
+                          <td className="mono tabular">{formatTokenUnits(l.collateralAmount)} RWA</td>
+                          <td className="mono tabular">{l.maxLtvBps ? `${Math.round(l.maxLtvBps / 100)}%` : "Standard"}</td>
                           <td>
                             <span className={`pill ${l.active ? "accent" : ""}`}>
                               {l.active ? "Active" : "Closed"}
@@ -654,7 +686,7 @@ export function AppWorkspace({
                       ))}
                       {!loading && (snapshot?.liens.length ?? 0) === 0 && (
                         <tr>
-                          <td colSpan={5} className="table-secondary">No active loan records found.</td>
+                          <td colSpan={6} className="table-secondary">No active loan records found.</td>
                         </tr>
                       )}
                     </tbody>
