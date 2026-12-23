@@ -13,6 +13,9 @@ importers:
       '@cairn/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      '@stellar/stellar-sdk':
+        specifier: 17.4.0
+        version: 17.4.0
       react:
         specifier: 19.2.0
         version: 19.2.0

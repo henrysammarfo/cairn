@@ -1,0 +1,14 @@
+---
+title: Threat Model
+description: Trust boundaries, web session defenses, and on-chain Soroban invariants.
+---
+
+# Threat Model
+
+| Surface | Threat | Mitigation |
+| --- | --- | --- |
+| Browser XSS | Token theft from `localStorage` | Zero `localStorage`; `HttpOnly; Secure; SameSite=Lax` cookies |
+| Cross-site CSRF | Forged state mutation | Strict `Origin` allowlist on all non-GET/HEAD `/api/*` routes |
+| Multi-tenant IDOR | Reading or unlocking another user's pledge | Every SQL query binds `WHERE id = ? AND account_id = ?` |
+| Wallet replay | Reusing a signed Freighter message | Atomic single-use 5-min nonce consumed in D1 |
+| Smart contract | Stale oracle, non-KYC liquidation, frozen spend | 7/7 live Testnet proofs with exact `ContractError` codes |

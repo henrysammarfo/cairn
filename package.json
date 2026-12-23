@@ -9,7 +9,9 @@
     "node": ">=22.12.0"
   },
   "pnpm": {
-    "onlyBuiltDependencies": ["esbuild"]
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   },
   "scripts": {
     "build": "pnpm --filter @cairn/sdk build && pnpm --filter @cairn/web build",
@@ -18,6 +20,8 @@
     "verify": "pnpm --filter @cairn/sdk build && node packages/sdk/dist/cli.js",
     "verify:testnet": "node scripts/verify-testnet.mjs",
     "wasm:report": "node scripts/report-wasm.mjs",
-    "dev": "pnpm --filter @cairn/web dev"
+    "dev": "pnpm --filter @cairn/web dev",
+    "test:api": "node --test tests/api.test.ts",
+    "e2e:live": "node scripts/e2e-live-testnet.mjs"
   }
 }

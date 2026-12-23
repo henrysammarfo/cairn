@@ -1,0 +1,22 @@
+---
+title: Local Sandbox Setup
+description: Run Cairn's full stack (contracts, SDK, API tests, and web UI) locally.
+---
+
+# Local Sandbox Setup
+
+```bash
+# 1. Install dependencies
+pnpm install
+
+# 2. Run API isolation & Ed25519 tests (Node 24 native SQLite)
+node --test tests/api.test.ts
+
+# 3. Run Rust & SDK suites
+cargo test --workspace
+pnpm test
+pnpm verify
+
+# 4. Run web + Pages Functions locally with Wrangler
+npx wrangler pages dev apps/web/dist --d1 DB=cairn-db
+```

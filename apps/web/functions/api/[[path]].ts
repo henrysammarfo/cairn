@@ -1,0 +1,564 @@
+/**
+ * Cairn Same-Origin API (Cloudflare Pages Functions + D1)
+ *
+ * 100% live architecture — ZERO seeded balances, ZERO simulated transactions.
+ * D1 stores ONLY:
+ * - accounts (Freighter G... wallet addresses + theme preference)
+ * - sessions (SHA-256 hashes of 32-byte CSPRNG HttpOnly cookie tokens)
+ * - auth_challenges (single-use 5-min SEP-0043 Ed25519 nonces)
+ * - saved_txs (real on-chain Stellar Testnet transaction hashes submitted by the user)
+ */
+
+export interface D1PreparedStatementLike {
+  bind(...values: unknown[]): D1PreparedStatementLike;
+  first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  run(): Promise<{ success: boolean; meta: { changes?: number; last_row_id?: number } }>;
+}
+
+export interface D1DatabaseLike {
+  prepare(query: string): D1PreparedStatementLike;
+}
+
+export interface Env {
+  DB: D1DatabaseLike;
+  ASSETS?: { fetch(request: Request): Promise<Response> };
+  FRIENDBOT_FETCH?: (url: string) => Promise<Response>;
+  RPC_FETCH?: (url: string, init: RequestInit) => Promise<Response>;
+}
+
+export interface AccountRow {
+  id: string;
+  wallet_address: string;
+  display_name: string;
+  theme: "dark" | "light";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SavedTxRow {
+  id: number;
+  account_id: string;
+  tx_hash: string;
+  kind: string;
+  summary: string;
+  created_at: string;
+}
+
+const SESSION_COOKIE = "cairn_session";
+const THEME_COOKIE = "cairn_theme";
+const SESSION_TTL_SEC = 604800; // 7 days
+const CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const RPC_URL = "https://soroban-testnet.stellar.org";
+const FRIENDBOT_URL = "https://friendbot.stellar.org";
+
+function securityHeaders(): Headers {
+  const h = new Headers();
+  h.set("Content-Type", "application/json; charset=utf-8");
+  h.set("X-Content-Type-Options", "nosniff");
+  h.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  h.set("X-Frame-Options", "DENY");
+  h.set("Cache-Control", "no-store");
+  return h;
+}
+
+function json(data: unknown, status = 200, extraCookies: string[] = []): Response {
+  const headers = securityHeaders();
+  for (const c of extraCookies) headers.append("Set-Cookie", c);
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+function parseCookies(cookieHeader: string | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) out[k] = v;
+  }
+  return out;
+}
+
+function isLocalHttp(request: Request): boolean {
+  try {
+    const u = new URL(request.url);
+    return u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1");
+  } catch {
+    return false;
+  }
+}
+
+function buildSessionCookie(rawToken: string, request: Request, maxAge = SESSION_TTL_SEC): string {
+  const parts = [
+    `${SESSION_COOKIE}=${rawToken}`,
+    "HttpOnly",
+    "SameSite=Lax",
+    "Path=/",
+    `Max-Age=${maxAge}`,
+  ];
+  if (!isLocalHttp(request)) parts.splice(2, 0, "Secure");
+  return parts.join("; ");
+}
+
+function buildThemeCookie(theme: "dark" | "light", request: Request): string {
+  const parts = [`${THEME_COOKIE}=${theme}`, "SameSite=Lax", "Path=/", "Max-Age=31536000"];
+  if (!isLocalHttp(request)) parts.splice(2, 0, "Secure");
+  return parts.join("; ");
+}
+
+function validateCsrfOrigin(request: Request): boolean {
+  const method = request.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
+  const origin = request.headers.get("Origin");
+  if (!origin) return false;
+  try {
+    const reqUrl = new URL(request.url);
+    const origUrl = new URL(origin);
+    if (origUrl.origin === reqUrl.origin) return true;
+    if (origUrl.origin === "https://cairn-c8q.pages.dev") return true;
+    if (origUrl.protocol === "http:" && (origUrl.hostname === "localhost" || origUrl.hostname === "127.0.0.1")) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function toHex(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) out += bytes[i]!.toString(16).padStart(2, "0");
+  return out;
+}
+
+function randomHex(byteLength: number): string {
+  const buf = new Uint8Array(byteLength);
+  crypto.getRandomValues(buf);
+  return toHex(buf);
+}
+
+export async function sha256Hex(input: string): Promise<string> {
+  const data = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return toHex(new Uint8Array(digest));
+}
+
+function crc16Xmodem(bytes: Uint8Array): number {
+  let crc = 0x0000;
+  for (let i = 0; i < bytes.length; i++) {
+    crc ^= bytes[i]! << 8;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc & 0x8000) !== 0 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+  }
+  return crc;
+}
+
+const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+export function decodeStellarPublicKey(address: string): Uint8Array | null {
+  if (typeof address !== "string" || address.length !== 56 || !address.startsWith("G")) return null;
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (let i = 0; i < address.length; i++) {
+    const idx = BASE32.indexOf(address[i]!);
+    if (idx === -1) return null;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  if (out.length !== 35) return null;
+  const raw = new Uint8Array(out);
+  if (raw[0] !== 0x30) return null;
+  const payload = raw.subarray(0, 33);
+  const expectedCrc = raw[33]! | (raw[34]! << 8);
+  if (crc16Xmodem(payload) !== expectedCrc) return null;
+  return raw.subarray(1, 33);
+}
+
+function decodeSignatureBytes(signature: string): Uint8Array | null {
+  if (typeof signature !== "string" || signature.length < 64) return null;
+  const trimmed = signature.trim();
+  if (/^[0-9a-fA-F]{128}$/.test(trimmed)) {
+    const bytes = new Uint8Array(64);
+    for (let i = 0; i < 64; i++) bytes[i] = parseInt(trimmed.slice(i * 2, i * 2 + 2), 16);
+    return bytes;
+  }
+  try {
+    const normalized = trimmed.replace(/-/g, "+").replace(/_/g, "/");
+    const pad = normalized.length % 4 === 0 ? "" : "=".repeat(4 - (normalized.length % 4));
+    const bin = atob(normalized + pad);
+    if (bin.length !== 64) return null;
+    const bytes = new Uint8Array(64);
+    for (let i = 0; i < 64; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+export async function verifyStellarMessageSignature(
+  walletAddress: string,
+  message: string,
+  signature: string
+): Promise<boolean> {
+  const pubkey = decodeStellarPublicKey(walletAddress);
+  const sigBytes = decodeSignatureBytes(signature);
+  if (!pubkey || !sigBytes) return false;
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      pubkey as BufferSource,
+      { name: "Ed25519" },
+      false,
+      ["verify"]
+    );
+    const prefixed = new TextEncoder().encode("Stellar Signed Message:\n" + message);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", prefixed));
+    return await crypto.subtle.verify({ name: "Ed25519" }, key, sigBytes as BufferSource, digest as BufferSource);
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeAccount(a: AccountRow) {
+  return {
+    id: a.id,
+    walletAddress: a.wallet_address,
+    displayName: a.display_name,
+    theme: a.theme,
+    createdAt: a.created_at,
+  };
+}
+
+async function createSession(db: D1DatabaseLike, accountId: string, request: Request): Promise<string> {
+  const rawToken = randomHex(32);
+  const idHash = await sha256Hex(rawToken);
+  const now = new Date();
+  const expires = new Date(now.getTime() + SESSION_TTL_SEC * 1000);
+  const ua = (request.headers.get("User-Agent") || "").slice(0, 200);
+  await db
+    .prepare(
+      "INSERT INTO sessions (id_hash, account_id, created_at, expires_at, last_seen_at, user_agent) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+    .bind(idHash, accountId, now.toISOString(), expires.toISOString(), now.toISOString(), ua)
+    .run();
+  return rawToken;
+}
+
+async function getAuthenticatedAccount(
+  db: D1DatabaseLike,
+  request: Request
+): Promise<{ account: AccountRow; sessionHash: string } | null> {
+  const cookies = parseCookies(request.headers.get("Cookie"));
+  const rawToken = cookies[SESSION_COOKIE];
+  if (!rawToken || rawToken.length < 32) return null;
+  const idHash = await sha256Hex(rawToken);
+  const nowIso = new Date().toISOString();
+  const row = await db
+    .prepare(
+      "SELECT a.id, a.wallet_address, a.display_name, a.theme, a.created_at, a.updated_at FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.id_hash = ? AND s.expires_at > ?"
+    )
+    .bind(idHash, nowIso)
+    .first<AccountRow>();
+  if (!row) return null;
+  await db.prepare("UPDATE sessions SET last_seen_at = ? WHERE id_hash = ?").bind(nowIso, idHash).run();
+  return { account: row, sessionHash: idHash };
+}
+
+async function readJsonBody<T = Record<string, unknown>>(request: Request): Promise<T | null> {
+  try {
+    const text = await request.text();
+    if (!text) return {} as T;
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function handleApiRequest(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "");
+  const method = request.method.toUpperCase();
+
+  if (method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: securityHeaders() });
+  }
+
+  if (!validateCsrfOrigin(request)) {
+    return json({ error: "Invalid request origin" }, 403);
+  }
+
+  // GET /api/health
+  if (method === "GET" && path === "/api/health") {
+    return json({ ok: true, mode: "d1-live-testnet", protocol: 30, rpcUrl: RPC_URL });
+  }
+
+  // GET /api/chain/status — live Stellar Testnet RPC health + latest ledger
+  if (method === "GET" && path === "/api/chain/status") {
+    try {
+      const doFetch = env.RPC_FETCH ?? fetch;
+      const rpcRes = await doFetch(RPC_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLatestLedger", params: {} }),
+      });
+      if (!rpcRes.ok) return json({ ok: false, error: `RPC HTTP ${rpcRes.status}` }, 502);
+      const rpcJson = (await rpcRes.json()) as {
+        result?: { sequence?: number; protocolVersion?: number; id?: string };
+        error?: unknown;
+      };
+      if (rpcJson.error || !rpcJson.result?.sequence) {
+        return json({ ok: false, error: "RPC returned invalid ledger payload" }, 502);
+      }
+      return json({
+        ok: true,
+        network: "testnet",
+        rpcUrl: RPC_URL,
+        protocolVersion: rpcJson.result.protocolVersion ?? 30,
+        latestLedger: rpcJson.result.sequence,
+        checkedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      return json({ ok: false, error: err?.message || "Failed to reach Stellar Testnet RPC" }, 502);
+    }
+  }
+
+  // POST /api/faucet — real Stellar Testnet Friendbot proxy (10,000 test XLM)
+  if (method === "POST" && path === "/api/faucet") {
+    const body = await readJsonBody<{ walletAddress?: string }>(request);
+    let target = typeof body?.walletAddress === "string" ? body.walletAddress.trim() : "";
+    if (!target && env?.DB) {
+      const auth = await getAuthenticatedAccount(env.DB, request);
+      if (auth) target = auth.account.wallet_address;
+    }
+    if (!decodeStellarPublicKey(target)) {
+      return json({ error: "Provide a valid Stellar G... Testnet public key" }, 400);
+    }
+    try {
+      const doFetch = env.FRIENDBOT_FETCH ?? ((u: string) => fetch(u));
+      const fbRes = await doFetch(`${FRIENDBOT_URL}?addr=${encodeURIComponent(target)}`);
+      const text = await fbRes.text();
+      let payload: any = {};
+      try {
+        payload = text ? JSON.parse(text) : {};
+      } catch {}
+      if (!fbRes.ok) {
+        const detail = payload?.detail || payload?.title || `Friendbot HTTP ${fbRes.status}`;
+        const alreadyFunded = typeof detail === "string" && detail.toLowerCase().includes("createaccountalreadyexist");
+        return json(
+          {
+            ok: false,
+            alreadyFunded,
+            error: alreadyFunded
+              ? "This Testnet account is already funded on Stellar Testnet."
+              : detail,
+          },
+          alreadyFunded ? 200 : 502
+        );
+      }
+      return json({
+        ok: true,
+        walletAddress: target,
+        txHash: payload?.hash || null,
+        fundedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      return json({ error: err?.message || "Friendbot request failed" }, 502);
+    }
+  }
+
+  if (!env?.DB) {
+    return json({ error: "Database binding (DB) is not configured" }, 503);
+  }
+
+  // GET /api/auth/me
+  if (method === "GET" && path === "/api/auth/me") {
+    const auth = await getAuthenticatedAccount(env.DB, request);
+    if (!auth) return json({ authenticated: false });
+    return json({ authenticated: true, account: sanitizeAccount(auth.account) });
+  }
+
+  // POST /api/auth/challenge
+  if (method === "POST" && path === "/api/auth/challenge") {
+    const body = await readJsonBody<{ walletAddress?: string }>(request);
+    const walletAddress = typeof body?.walletAddress === "string" ? body.walletAddress.trim() : "";
+    if (!decodeStellarPublicKey(walletAddress)) {
+      return json({ error: "Enter a valid Stellar G... public key" }, 400);
+    }
+    const nonce = randomHex(16);
+    const now = new Date();
+    const expires = new Date(now.getTime() + CHALLENGE_TTL_MS);
+    const message = [
+      "Sign in to Cairn (Stellar Protocol 30 Testnet)",
+      `Wallet: ${walletAddress}`,
+      `Nonce: ${nonce}`,
+      `Issued: ${now.toISOString()}`,
+      `Expires: ${expires.toISOString()}`,
+    ].join("\n");
+
+    await env.DB.prepare(
+      "INSERT INTO auth_challenges (nonce, wallet_address, message, expires_at, used_at) VALUES (?, ?, ?, ?, NULL)"
+    )
+      .bind(nonce, walletAddress, message, expires.toISOString())
+      .run();
+
+    return json({ nonce, message, expiresAt: expires.toISOString() });
+  }
+
+  // POST /api/auth/verify
+  if (method === "POST" && path === "/api/auth/verify") {
+    const body = await readJsonBody<{
+      walletAddress?: string;
+      nonce?: string;
+      signature?: string;
+    }>(request);
+
+    const walletAddress = typeof body?.walletAddress === "string" ? body.walletAddress.trim() : "";
+    const nonce = typeof body?.nonce === "string" ? body.nonce.trim() : "";
+    const signature = typeof body?.signature === "string" ? body.signature.trim() : "";
+
+    if (!decodeStellarPublicKey(walletAddress) || !nonce || !signature) {
+      return json({ error: "Missing or invalid wallet verification fields" }, 400);
+    }
+
+    const nowIso = new Date().toISOString();
+    const challenge = await env.DB.prepare(
+      "SELECT nonce, wallet_address, message, expires_at, used_at FROM auth_challenges WHERE nonce = ? AND wallet_address = ?"
+    )
+      .bind(nonce, walletAddress)
+      .first<{
+        nonce: string;
+        wallet_address: string;
+        message: string;
+        expires_at: string;
+        used_at: string | null;
+      }>();
+
+    if (!challenge || challenge.used_at !== null || challenge.expires_at <= nowIso) {
+      return json({ error: "Sign-in challenge expired or already used" }, 401);
+    }
+
+    const validSig = await verifyStellarMessageSignature(walletAddress, challenge.message, signature);
+    if (!validSig) {
+      return json({ error: "Invalid Ed25519 signature for challenge" }, 401);
+    }
+
+    const consume = await env.DB.prepare(
+      "UPDATE auth_challenges SET used_at = ? WHERE nonce = ? AND wallet_address = ? AND used_at IS NULL AND expires_at > ?"
+    )
+      .bind(nowIso, nonce, walletAddress, nowIso)
+      .run();
+
+    if (!consume.meta || consume.meta.changes !== 1) {
+      return json({ error: "Sign-in challenge already consumed" }, 401);
+    }
+
+    let account = await env.DB.prepare("SELECT * FROM accounts WHERE wallet_address = ?")
+      .bind(walletAddress)
+      .first<AccountRow>();
+
+    if (!account) {
+      const accountId = `wlt_${randomHex(12)}`;
+      const shortWallet = `${walletAddress.slice(0, 5)}…${walletAddress.slice(-5)}`;
+      const cookies = parseCookies(request.headers.get("Cookie"));
+      const initialTheme: "dark" | "light" = cookies[THEME_COOKIE] === "light" ? "light" : "dark";
+      await env.DB.prepare(
+        "INSERT INTO accounts (id, wallet_address, display_name, theme, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)"
+      )
+        .bind(accountId, walletAddress, shortWallet, initialTheme, nowIso, nowIso)
+        .run();
+      account = await env.DB.prepare("SELECT * FROM accounts WHERE id = ?")
+        .bind(accountId)
+        .first<AccountRow>();
+    }
+
+    if (!account) return json({ error: "Failed to load wallet account" }, 500);
+
+    const rawToken = await createSession(env.DB, account.id, request);
+    return json(
+      { authenticated: true, account: sanitizeAccount(account) },
+      200,
+      [buildSessionCookie(rawToken, request), buildThemeCookie(account.theme, request)]
+    );
+  }
+
+  // POST /api/auth/logout
+  if (method === "POST" && path === "/api/auth/logout") {
+    const cookies = parseCookies(request.headers.get("Cookie"));
+    const rawToken = cookies[SESSION_COOKIE];
+    if (rawToken) {
+      const idHash = await sha256Hex(rawToken);
+      await env.DB.prepare("DELETE FROM sessions WHERE id_hash = ?").bind(idHash).run();
+    }
+    return json({ ok: true }, 200, [buildSessionCookie("", request, 0)]);
+  }
+
+  // Authenticated routes below
+  const auth = await getAuthenticatedAccount(env.DB, request);
+  if (!auth) return json({ error: "Authentication required" }, 401);
+  const { account } = auth;
+
+  // GET /api/txs — user's real submitted on-chain transactions
+  if (method === "GET" && path === "/api/txs") {
+    const rows = await env.DB.prepare(
+      "SELECT id, account_id, tx_hash, kind, summary, created_at FROM saved_txs WHERE account_id = ? ORDER BY id DESC LIMIT 30"
+    )
+      .bind(account.id)
+      .all<SavedTxRow>();
+    return json({ txs: rows.results });
+  }
+
+  // POST /api/txs — record a real submitted Stellar Testnet transaction hash
+  if (method === "POST" && path === "/api/txs") {
+    const body = await readJsonBody<{ txHash?: string; kind?: string; summary?: string }>(request);
+    const txHash = typeof body?.txHash === "string" ? body.txHash.trim().toLowerCase() : "";
+    const kind = typeof body?.kind === "string" ? body.kind.trim().slice(0, 40) : "";
+    const summary = typeof body?.summary === "string" ? body.summary.trim().slice(0, 140) : "";
+
+    if (!/^[0-9a-f]{64}$/.test(txHash)) {
+      return json({ error: "Invalid 64-character hex Stellar transaction hash" }, 400);
+    }
+    if (!kind || !summary) {
+      return json({ error: "Missing transaction kind or summary" }, 400);
+    }
+
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO saved_txs (account_id, tx_hash, kind, summary, created_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind(account.id, txHash, kind, summary, nowIso)
+      .run();
+
+    const rows = await env.DB.prepare(
+      "SELECT id, account_id, tx_hash, kind, summary, created_at FROM saved_txs WHERE account_id = ? ORDER BY id DESC LIMIT 30"
+    )
+      .bind(account.id)
+      .all<SavedTxRow>();
+    return json({ ok: true, txs: rows.results }, 201);
+  }
+
+  // PATCH /api/preferences
+  if (method === "PATCH" && path === "/api/preferences") {
+    const body = await readJsonBody<{ theme?: string }>(request);
+    const theme = body?.theme === "light" ? "light" : body?.theme === "dark" ? "dark" : null;
+    if (!theme) return json({ error: "Theme must be 'dark' or 'light'" }, 400);
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare("UPDATE accounts SET theme = ?, updated_at = ? WHERE id = ?")
+      .bind(theme, nowIso, account.id)
+      .run();
+    return json({ ok: true, theme }, 200, [buildThemeCookie(theme, request)]);
+  }
+
+  return json({ error: "Not found" }, 404);
+}
+
+export async function onRequest(context: { request: Request; env: Env }): Promise<Response> {
+  return handleApiRequest(context.request, context.env);
+}

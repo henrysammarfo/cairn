@@ -1,0 +1,12 @@
+---
+title: Delegates & O(1) Epochs
+description: Scoped daily caps for teammates and bots with instant one-transaction revocation.
+---
+
+# Delegates & O(1) Epochs
+
+Each Cairn Vault account stores a monotonically increasing `epoch: u64` alongside per-delegate role records (`daily_cap`, `spent_today`, `allowed_actions`, `role_epoch`).
+
+- **Daily caps:** Any transfer exceeding `daily_cap` reverts with `ContractError(#11 CapExceeded)`.
+- **Cross-account replay protection:** Signed payloads bind the exact vault contract ID (`ContractError(#4 UnknownDelegate)`).
+- **O(1) instant revocation:** Calling `bump_epoch()` invalidates every prior delegate approval in a single storage write (`ContractError(#5 EpochRevoked)`).

@@ -1,0 +1,20 @@
+---
+title: Sessions & Account Isolation
+description: How Cairn eliminates localStorage using HttpOnly SHA-256 cookies, CSRF Origin checks, and D1 isolation.
+---
+
+# Sessions & Account Isolation
+
+Cairn uses **zero `localStorage` and zero `sessionStorage`** anywhere in the application.
+
+## Cookie & Token Model
+
+1. On `POST /api/auth/sandbox` or `POST /api/auth/verify`, the server generates 32 random CSPRNG bytes.
+2. Only `SHA-256(token)` is stored in Cloudflare D1 (`sessions.id_hash`). The raw token is never persisted server-side.
+3. The browser receives `Set-Cookie: cairn_session=<raw>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800`.
+4. Theme polarity uses a separate first-party cookie (`cairn_theme`) synced to `accounts.theme`.
+
+## Strict Isolation & CSRF
+
+- Every mutating `/api/*` request validates the `Origin` header and rejects cross-site or missing origins with `403`.
+- `account_id` is never accepted from request bodies or query strings — every SQL statement binds the session's `account_id`.

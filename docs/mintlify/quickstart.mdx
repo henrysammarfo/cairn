@@ -1,0 +1,29 @@
+---
+title: Quickstart
+description: Inspect live Stellar Protocol 30 Testnet contracts or run pnpm e2e:live locally in 2 minutes.
+---
+
+# Quickstart
+
+<Steps>
+  <Step title="Inspect live Testnet state">
+    Open [cairn-c8q.pages.dev/app](https://cairn-c8q.pages.dev/app) to read live Vault A, Vault B, Lien #1 & #2, and Factory state directly from `soroban-testnet.stellar.org`. Connect Freighter and click **Fund 10,000 test XLM** via Friendbot to deploy your own live Vault v2.
+  </Step>
+  <Step title="Clone the repository locally">
+    ```bash
+    git clone https://github.com/henrysammarfo/cairn.git
+    cd cairn
+    pnpm install
+    ```
+  </Step>
+  <Step title="Run all local & live Testnet suites">
+    ```bash
+    cargo test --workspace
+    pnpm test
+    pnpm test:api
+    pnpm verify
+    pnpm verify:testnet
+    pnpm e2e:live
+    ```
+  </Step>
+</Steps>

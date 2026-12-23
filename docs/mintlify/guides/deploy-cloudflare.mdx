@@ -1,0 +1,11 @@
+---
+title: Deploy on Cloudflare Pages + D1
+description: Create the D1 database, apply db/schema.sql, bind DB, and deploy.
+---
+
+# Deploy on Cloudflare Pages + D1
+
+1. Create D1 database `cairn-db`.
+2. Apply `db/schema.sql` to `cairn-db`.
+3. Bind `DB` to your Cloudflare Pages project `cairn`.
+4. Build `apps/web/dist` and deploy with Pages Functions (`apps/web/functions/api/[[path]].ts`).

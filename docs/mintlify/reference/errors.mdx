@@ -1,0 +1,15 @@
+---
+title: Contract Error Codes
+description: Exact Soroban ContractError codes returned by Cairn contracts.
+---
+
+# Contract Error Codes
+
+| Code | Name | Meaning |
+| --- | --- | --- |
+| `#4` | `UnknownDelegate` / `InsufficientUnfrozenBalance` | Cross-account replay or attempting to transfer frozen collateral |
+| `#5` | `EpochRevoked` | Approval signed under a prior revoked epoch |
+| `#7` | `LiquidatorNotVerified` | Liquidation attempted by a non-KYC address |
+| `#9` | `OraclePriceStale` | Oracle timestamp exceeded freshness window |
+| `#11` | `CapExceeded` | Helper transfer exceeded daily spending limit |
+| `#15` | `WasmHashMismatch` | Call targeted an outdated WASM hash after fleet upgrade |

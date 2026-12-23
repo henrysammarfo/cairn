@@ -1,0 +1,21 @@
+---
+title: Same-Origin API Reference
+description: All Cloudflare Pages Functions /api/* endpoints for live RPC health, Freighter Ed25519 auth, Friendbot faucet, and real TX history.
+---
+
+# Same-Origin API Reference
+
+All endpoints live under `/api/*` on the same origin and return `Cache-Control: no-store`.
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Public | Returns `{ ok: true, mode: "d1-live-testnet", protocol: 30 }` |
+| `GET` | `/api/chain/status` | Public | Live `getLatestLedger` health check on `soroban-testnet.stellar.org` |
+| `GET` | `/api/auth/me` | Cookie | Checks active `cairn_session` HttpOnly cookie |
+| `POST` | `/api/auth/challenge` | Public | Issues 5-min single-use nonce for a Stellar `G...` address |
+| `POST` | `/api/auth/verify` | Public | Verifies SEP-0043 Ed25519 signature + sets `cairn_session` |
+| `POST` | `/api/auth/logout` | Cookie | Deletes hashed D1 session row + clears cookie |
+| `POST` | `/api/faucet` | Public/Auth | Validates `G...` StrKey and proxies Stellar Friendbot (10,000 test XLM) |
+| `GET` | `/api/txs` | Required | Lists real submitted Stellar Testnet tx hashes owned by the session |
+| `POST` | `/api/txs` | Required | Stores a real 64-hex submitted Stellar Testnet tx hash in D1 |
+| `PATCH` | `/api/preferences` | Required | Saves `theme` in D1 and sets `cairn_theme` cookie |

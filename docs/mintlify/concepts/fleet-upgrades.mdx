@@ -1,0 +1,12 @@
+---
+title: CAP-85 Fleet Upgrades
+description: Upgrade Vault and Lien contracts in one transaction while preserving active pledges.
+---
+
+# CAP-85 Fleet Upgrades
+
+Cairn's `cairn_factory` contract coordinates deterministic fleet upgrades across Vault and Lien instances in a single atomic transaction.
+
+- **Live Testnet upgrade TX:** `a23e32d9ed0b41a6d90467f84a51479189ea9caaac87fb0311ad01a6d9b05aa4`
+- **State preservation:** Pledge #1 created on v1 remains readable on v2, and Pledge #2 is created seamlessly on v2.
+- **Stale WASM rejection:** Calling with the pre-upgrade WASM hash immediately reverts with `ContractError(#15 WasmHashMismatch)`.

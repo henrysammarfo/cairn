@@ -1,0 +1,14 @@
+---
+title: Partial-Share Liens
+description: How Cairn freezes only the pledged tranche of a SEP-41 RWA token balance.
+---
+
+# Partial-Share Liens
+
+Standard collateral vaults require transferring your entire token balance into an escrow contract. Cairn extends the SEP-41 RWA token with per-account `frozen_balance` accounting:
+
+```
+unfrozen_balance = total_balance - frozen_balance
+```
+
+Every `transfer` and `transfer_from` checks `amount <= unfrozen_balance`. Attempting to move locked shares reverts on-chain with `ContractError(#4 InsufficientUnfrozenBalance)` (verified live on Stellar Testnet ledger `6404977`).

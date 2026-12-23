@@ -13,7 +13,8 @@
     "@cairn/sdk": "workspace:*",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "react-router-dom": "7.9.6"
+    "react-router-dom": "7.9.6",
+    "@stellar/stellar-sdk": "17.4.0"
   },
   "devDependencies": {
     "@types/react": "19.2.7",

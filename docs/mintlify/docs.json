@@ -1,0 +1,99 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Cairn",
+  "colors": {
+    "primary": "#16A34A",
+    "light": "#34D399",
+    "dark": "#047857"
+  },
+  "favicon": "/favicon.svg",
+  "logo": {
+    "light": "/favicon.svg",
+    "dark": "/favicon.svg"
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "Security",
+        "href": "https://cairn-c8q.pages.dev/security"
+      },
+      {
+        "label": "GitHub",
+        "href": "https://github.com/henrysammarfo/cairn"
+      }
+    ],
+    "primary": {
+      "type": "button",
+      "label": "Open live Testnet app",
+      "href": "https://cairn-c8q.pages.dev/app"
+    }
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guides",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "index",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "guides/local-sandbox",
+              "guides/deploy-cloudflare"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Architecture",
+        "groups": [
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/partial-liens",
+              "concepts/delegates-and-epochs",
+              "concepts/fleet-upgrades"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Security",
+        "groups": [
+          {
+            "group": "Web & On-Chain Security",
+            "pages": [
+              "security/sessions-and-isolation",
+              "security/threat-model",
+              "security/attack-proofs"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API & Reference",
+        "groups": [
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/contracts",
+              "reference/api",
+              "reference/errors"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/henrysammarfo/cairn"
+    }
+  }
+}

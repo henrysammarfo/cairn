@@ -1,0 +1,19 @@
+---
+title: Introduction
+description: Partial-share treasury locking, scoped helpers, and CAP-85 fleet upgrades on Stellar Protocol 30.
+---
+
+# Welcome to Cairn
+
+Cairn lets treasury teams lock **only the exact share** of a regulated asset needed for collateral while keeping the rest of the balance free for daily operations.
+
+<Info>
+  Open [cairn-c8q.pages.dev/app](https://cairn-c8q.pages.dev/app) to read live Stellar Protocol 30 Testnet contracts with zero login wall, or connect Freighter + Friendbot to deploy your own live Vault v2 on-chain — zero mocks and zero `localStorage`.
+</Info>
+
+## Why Cairn exists
+
+- **Partial-share liens:** Pledge $2,500 of a $10,000 treasury while $7,500 stays immediately spendable.
+- **Scoped helpers:** Give people and payout bots strict daily limits on free funds only.
+- **Instant revocation:** Bump the account epoch once in O(1) to invalidate old approvals immediately.
+- **Zero-downtime fleet upgrades:** Upgrade vaults and lien contracts together in a single transaction while keeping active pledges intact.
