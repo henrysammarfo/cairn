@@ -1,68 +1,123 @@
 # Cairn
 
-**Cairn lets corporate treasuries pledge tokenized T-Bills as collateral with partial freezes, while staff and payout bots act under scoped delegation pinned to exact contract code.**
+**Cairn lets a company lock only part of its tokenized treasury as collateral, keep the rest free to use, and let staff or payout bots act only within limits the owner sets.**
 
-Day 1 status: contracts and local tests are live in this repo. Testnet IDs, Cloudflare Pages, and live attack transactions are Day 2. This README does not invent hashes.
+Live web app: not deployed yet. The site is built and ready for Cloudflare Pages (`apps/web/dist`). This README will link it once it is live and checked. The contracts are live on **Stellar Testnet (Protocol 30)**, and every claim below links to a public explorer page.
 
-| Claim | Day 1 result | Live Testnet proof |
-|---|---|---|
-| Protocol 30 contracts | `soroban-sdk 30.0.0`, `stellar-cli 30.0.1` | Not deployed |
-| Adversarial Rust tests | 50 passing (`cargo test --workspace`) | Day 2 |
-| 7 named attacks | Guarded in Rust; SDK helpers return local specs | Day 2 |
-| WASM pin + beacon epoch | Account `#15` / `#16` / `#19` | Day 2 |
-| CAP-84 muxed routing | `address()` before `id()` | Day 2 |
+## Live Stellar Testnet proof (Protocol 30)
 
-## For judges — verify locally in one pass
+All IDs and hashes come from [`deployments/testnet.manifest.json`](deployments/testnet.manifest.json). Deployment used free Testnet Friendbot funds only, so nothing was spent.
 
-No wallet is required for this path.
+### Contracts
+
+| Contract | What it does | Contract ID | Deploy transaction |
+|---|---|---|---|
+| `cairn-rwa-token` | Tokenized T-Bill shares with partial freeze, identity check, and price feed | [`CCNEQ4…LPOD`](https://stellar.expert/explorer/testnet/contract/CCNEQ4BQZWVYZWLT3M7UF4W3JKJKJFCSXXSKWVV634O3KU6AITL7LPOD) | [`041985c4…541e`](https://stellar.expert/explorer/testnet/tx/041985c4593de2d9014f521a26f1d49ce9d39538dd9a140d8a5a7046a41e541e) |
+| `cairn-factory` | Creates vaults and upgrades the whole fleet in one call | [`CDLXON…FGLQ`](https://stellar.expert/explorer/testnet/contract/CDLXONCRLVOWX7LMTO5EYMAUTQ3NPXXB5ODJPB4FCBBFUFKX6Q5TFGLQ) | [`6c2df553…84c1`](https://stellar.expert/explorer/testnet/tx/6c2df553df516d449c3f83504371f8f7092ba0d14ca21cae178ca24f86d284c1) |
+| `cairn-account` (Vault A) | Treasury vault: roles, spending limits, delegated approvals, code pinning | [`CCDMCI…FAE6`](https://stellar.expert/explorer/testnet/contract/CCDMCIULKIZPFNHTOLA554GTU56ABUO2LQ75SXLJO3B6B52TYUHGFAE6) | [`43165d6f…6e01`](https://stellar.expert/explorer/testnet/tx/43165d6f235d3819c019e047bc897ffb142da6770cb4b83ff8942ccff6e16e01) |
+| `cairn-account-v2` | Vault A deployed directly with the v2 code (reference) | [`CC22LZ…UIK7`](https://stellar.expert/explorer/testnet/contract/CC22LZPWPOVWOQ3UURWMX2A2DGWQA2HTGTYILYBUK5X6H64EJSPCUIK7) | [`81e8c2db…1609`](https://stellar.expert/explorer/testnet/tx/81e8c2dbda3327d0b74eb79a2642cacd4318bef0ebbbf2a761de89dd041c1609) |
+| `cairn-lien-v1` | First version of the pledge contract | [`CAKMK4…XFVJ`](https://stellar.expert/explorer/testnet/contract/CAKMK4H4AD6KOQ3O5UN45TOVACZYWFQJG3MPOYLLSKCZXM7YWKSSXFVJ) | [`b5677f35…78ab`](https://stellar.expert/explorer/testnet/tx/b5677f355b0b8e518cfe94f52abf0602efc3a8bcd5e05d8f8623f3acdf0278ab) |
+| `cairn-lien` (v2) | Pledge contract after the upgrade: adds max loan-to-value and legal document hash | [`CBEX3I…O5DF`](https://stellar.expert/explorer/testnet/contract/CBEX3I5AY7S34WL2QZRAJDJYG7CRPPK4TA4QSNTFIK3CVPNR5PGKO5DF) | [`b33cf43b…d20c`](https://stellar.expert/explorer/testnet/tx/b33cf43b3558157321af8f32a1d6359ac44ad7825d162fb1d13ded87815dd20c) |
+| Vault B (`cairn-account`) | Second vault, used to prove an approval for one vault cannot be replayed on another | [`CD7CPN…LO5Z`](https://stellar.expert/explorer/testnet/contract/CD7CPNC5TLT3W3SFSDM6ZMEPTW2IN2BIKTWCAHK4RBRLA5A3EOQXLO5Z) | [`e876d6c3…4bea`](https://stellar.expert/explorer/testnet/tx/e876d6c373ee8c6fe182ea3524301b97f09f3f36dcc40ed983f9a39c56184bea) |
+
+### Upgrade from v1 to v2
+
+One `factory.upgrade_fleet` transaction upgraded Vault A and the pledge contract from v1 to v2. Pledge #1, created before the upgrade, stayed readable, and pledge #2 was created afterwards on v2.
+
+| Step | Transaction |
+|---|---|
+| Pledge #1 created on v1 | [`9f81abc2…2f79`](https://stellar.expert/explorer/testnet/tx/9f81abc26ed38cc724f7a6c7e2ec80ed0863462a214ded03b48919eb49572f79) |
+| **Fleet upgrade v1 → v2** (`upgrade_fleet`) | [`a23e32d9…5aa4`](https://stellar.expert/explorer/testnet/tx/a23e32d9ed0b41a6d90467f84a51479189ea9caaac87fb0311ad01a6d9b05aa4) |
+| Pledge #2 created on v2 | [`0e1378e1…8baa`](https://stellar.expert/explorer/testnet/tx/0e1378e142f2349a6cd810818aa7e5fd5577a9678f13c0ac3dda0384e6448baa) |
+
+### 7 attacks blocked on-chain
+
+Each attack was sent to Testnet and rejected by the contract. On Stellar, a rejected contract call is recorded as a failed transaction, which is the expected result here.
+
+| # | Attack | Result | Contract error | Ledger | Transaction |
+|---|---|---|---|---|---|
+| 1 | Reuse an approval on a different vault | Blocked | `#4` | 6,404,975 | [`2f3d0126…a23b`](https://stellar.expert/explorer/testnet/tx/2f3d012652ffe734f769473e7259f9fff70128d6791c6e731ae9446b2725a23b) |
+| 2 | Reuse an approval after the owner revoked it | Blocked | `#5` | 6,404,923 | [`e14b3594…786f`](https://stellar.expert/explorer/testnet/tx/e14b359402c185ec991ade6e292203581bc4c9176ca6539fe06e66a7b022786f) |
+| 3 | Spend past the approved limit | Blocked | `#11` | 6,404,976 | [`3b233b0a…8cfe`](https://stellar.expert/explorer/testnet/tx/3b233b0a7dfe426775f4ec2123a5b3fe63b6751d567228d49d1bcc904e338cfe) |
+| 4 | Move shares that are locked as collateral | Blocked | `#4` | 6,404,977 | [`5afbf99f…432b`](https://stellar.expert/explorer/testnet/tx/5afbf99f8fbab20ca22f32e34fff334a67219c4cc9b97993ce8c934e493b432b) |
+| 5 | Liquidate to a buyer who is not approved (KYC) | Blocked | `#7` | 6,404,978 | [`9b3af447…f387`](https://stellar.expert/explorer/testnet/tx/9b3af447ba70e54c1dcafe262c3d0f00ae8b1420d21913f92ae21819f9bdf387) |
+| 6 | Liquidate using an outdated price | Blocked | `#9` | 6,404,980 | [`b83d551c…05fc`](https://stellar.expert/explorer/testnet/tx/b83d551c0d99c14e24c5055e9862977136bfc817b0c12be8b52aef1ff09105fc) |
+| 7 | Use an old approval after the code was upgraded | Blocked | `#15` | 6,404,928 | [`002c88f1…ea16`](https://stellar.expert/explorer/testnet/tx/002c88f13c7da7546ef1a40522dca6df38520ffca8c5dec61671b049277eea16) |
+
+`pnpm verify:testnet` re-checks all of this against the live Testnet RPC. It confirms the network is on Protocol 30, that all 6 deploy transactions and the upgrade succeeded, and that all 7 attack transactions failed in the recorded ledgers.
+
+## Run it in 2 minutes with your own setup
+
+You need Rust 1.91 or newer (with the `wasm32v1-none` target), Node 22.12 or newer, and pnpm 10. No API keys, no paid services, and no real money are needed. Nothing in this repo contains a secret key.
 
 ```bash
-# Rust 1.91+, Node 22.12+, pnpm, stellar-cli 30.0.1
-stellar contract build
+git clone https://github.com/henrysammarfo/cairn.git
+cd cairn
+
+# 1. Contracts: build and run the Rust tests (50 tests)
+rustup target add wasm32v1-none
+cargo build --target wasm32v1-none --release   # or: stellar contract build (stellar-cli 30.x)
 cargo test --workspace
+
+# 2. SDK and read-only checks (12 SDK tests, 19 verifier checks)
 pnpm install
+pnpm typecheck
 pnpm test
 pnpm verify
+
+# 3. Re-check the live Testnet proofs (read-only, public RPC)
+pnpm verify:testnet
+
+# 4. Web app
+pnpm build
+pnpm --filter @cairn/web preview   # open http://127.0.0.1:4173
 ```
 
-`pnpm verify` is a read-only check. It fails if any contract source skips `extend_ttl`, if a `MuxedAddress` reads `id()` before `address()`, or if delegated calls are unpinned.
+- `pnpm verify` fails if a contract forgets to extend its storage lifetime (TTL), if a muxed address is read the wrong way, if a delegated approval is not pinned to exact contract code, or if a built `.wasm` file no longer matches the hash in the manifest.
+- `cargo build --target wasm32v1-none --release` needs no Stellar CLI. If you rebuild with a different compiler version, the `.wasm` hashes can differ from the manifest. The deployed on-chain hashes are listed in the manifest.
+- The repo is private until submission, so cloning needs access. Once public, the clone command above works for anyone.
+- To deploy your own copy to Testnet, use your own Testnet key funded by Friendbot. The repo does not ship deploy keys.
 
-## What works now vs Phase 2
+## What's new in 2026 (Protocol 30)
 
-| Surface | Status |
-|---|---|
-| `cairn-rwa-token` SEP-41 + partial freeze + identity + oracle | Built, unit-tested |
-| `cairn-account` CAP-71-01/02, RBAC, caps, CAP-84, WASM pin | Built, unit-tested |
-| `cairn-lien` v1/v2 partial-freeze liens, KYC liquidation, stale oracle | Built, unit-tested |
-| `cairn-factory` CAP-85 fleet deploy/upgrade, `pin_to_wasm` | Built, unit-tested |
-| `@cairn/sdk` pin helpers, error decode, 7 attack simulators | Built, unit-tested |
-| Live Testnet deploy + explorer manifest | Day 2 |
-| Cloudflare Pages sandbox | Day 2+ (config only on Day 1) |
-| Confidential ERC-7984 settlement | Phase 2 trait only |
+Cairn is built around features that Stellar shipped for smart accounts and regulated assets:
 
-Built from scratch for Stellar Hacks: Full Orbit (December 2026).
+- **Scoped delegated approvals (CAP-71):** a helper, staff member, or payout bot can act for the vault only within the role, per-transaction limit, rolling limit, and recipient list the owner set. The owner can cancel every old approval at once.
+- **Fleet upgrades (CAP-85):** one factory call upgrades every vault and pledge contract that points at the shared code reference. A single vault can opt out and pin its own code.
+- **Safe data upgrades (CAP-86):** pledges created on v1 stay readable after the v2 upgrade, without rewriting stored data.
+- **Muxed addresses (CAP-84):** department routing reads the underlying account before the muxed ID, so funds cannot be misrouted.
+- **Partial freeze for regulated tokens:** only the pledged shares are locked. The rest of the balance stays transferable.
 
-## Architecture
+### How it fits together
 
 ```text
-cairn-factory  --CAP-85 ExternalRef-->  cairn-account (CAP-71, CAP-84, WASM pin)
-       |                                      |
-       +-------- CAP-85 ExternalRef ---->  cairn-lien (partial freeze, KYC, oracle)
-                                              |
-                                       cairn-rwa-token (tTBILL)
+cairn-factory ── upgrades (CAP-85) ──> cairn-account  (vault: roles, limits, delegated approvals, code pin)
+      │                                      │
+      └──────── upgrades (CAP-85) ──> cairn-lien     (pledges: partial freeze, KYC liquidation, price checks)
+                                             │
+                                      cairn-rwa-token (tokenized T-Bill shares)
 ```
 
-## Packages
+| Folder | Contents |
+|---|---|
+| `contracts/` | Soroban contracts (Rust, `soroban-sdk 30.0.0`) |
+| `packages/sdk/` | `@cairn/sdk`: code-pin helpers, delegated calls, error decoding, attack helpers |
+| `apps/web/` | React web app, reads live IDs from the manifest, ready for Cloudflare Pages |
+| `deployments/testnet.manifest.json` | Live Testnet contract IDs, WASM hashes, and transaction hashes |
+| `scripts/verify-testnet.mjs` | Read-only live Testnet verifier |
 
-- `contracts/` — Soroban workspace
-- `packages/sdk` — `@cairn/sdk`
-- `apps/web` — Day 1 design-token shell, Testnet-pinned, no fake contract IDs
-- `deployments/testnet.manifest.json` — empty until Day 2
-- `scripts/verify-testnet.mjs` — Day 2 skeleton; exits 1 while undeployed
+More detail:
 
-## Roadmap
+- Design spec: [`docs/UI_UX_V2_SPEC.md`](docs/UI_UX_V2_SPEC.md)
+- Business model and SCF roadmap: [`docs/BUSINESS_MODEL_AND_SCF_ROADMAP.md`](docs/BUSINESS_MODEL_AND_SCF_ROADMAP.md)
+- Handoff notes: [`docs/GROKBOT_HANDOFF.md`](docs/GROKBOT_HANDOFF.md)
 
-Business model, ICP, revenue, and SCF milestones: [docs/BUSINESS_MODEL_AND_SCF_ROADMAP.md](docs/BUSINESS_MODEL_AND_SCF_ROADMAP.md).
+## Original work and disclosures
+
+- Built from scratch for **Stellar Hacks: Full Orbit** (December 2026) on `soroban-sdk 30.0.0`. No prior code was reused.
+- The partial-freeze, identity-check, and price-feed logic in `cairn-rwa-token` is written in-house instead of using the OpenZeppelin Stellar contracts, because the latest OpenZeppelin Stellar crates (`stellar-tokens` / `stellar-access` 0.8.0) target `soroban-sdk ^28`.
+- Confidential settlement (ERC-7984) is only a Phase 2 interface stub (`contracts/interfaces/src/confidential_adapter.rs`). It is not implemented.
+- The business model describes planned revenue. It does not claim users, partners, or revenue that exist today.
 
 ## License
 

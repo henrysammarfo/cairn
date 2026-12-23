@@ -170,9 +170,9 @@ select:focus-visible {
 }
 
 .wrap {
-  max-width: 1248px;
+  max-width: 1360px;
   margin: 0 auto;
-  padding: 0 64px;
+  padding: 0 56px;
   width: 100%;
 }
 
@@ -246,8 +246,8 @@ select:focus-visible {
 
 .hero {
   display: grid;
-  grid-template-columns: 1fr 440px;
-  gap: 80px;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  gap: 64px;
   align-items: center;
   padding: 72px 0 84px;
 }
@@ -271,7 +271,7 @@ select:focus-visible {
 }
 
 .h1 {
-  font-size: clamp(42px, 5.2vw, 72px);
+  font-size: clamp(42px, 4.45vw, 64px);
   line-height: 1.02;
   font-weight: 500;
   letter-spacing: -0.038em;
@@ -1472,6 +1472,16 @@ details.tech-drawer[open] summary svg {
   }
 }
 
+@media (min-width: 1025px) and (max-width: 1180px) {
+  .hero {
+    grid-template-columns: 1fr;
+    gap: 44px;
+  }
+  .hero .tcard {
+    max-width: 440px;
+  }
+}
+
 @media (max-width: 768px) {
   .wrap {
     padding: 0 20px;
@@ -1492,6 +1502,10 @@ details.tech-drawer[open] summary svg {
   .app {
     grid-template-columns: 1fr;
     padding-bottom: 72px;
+  }
+  .app > *,
+  .main {
+    min-width: 0;
   }
   .side {
     display: none;
@@ -1573,5 +1587,42 @@ details.tech-drawer[open] summary svg {
     right: 16px;
     left: 16px;
     text-align: center;
+  }
+}
+
+/* Mobile tables: keep every column readable inside 375px without sideways scrolling */
+@media (max-width: 480px) {
+  .main .table-wrap th,
+  .main .table-wrap td {
+    padding-left: 6px;
+    padding-right: 6px;
+    font-size: 13px;
+  }
+  .main .table-wrap th {
+    font-size: 12px;
+  }
+  .main .table-wrap th:first-child,
+  .main .table-wrap td:first-child {
+    padding-left: 0;
+  }
+  .main .table-wrap th:last-child,
+  .main .table-wrap td:last-child {
+    padding-right: 0;
+  }
+  .main .table-wrap .pname {
+    gap: 8px;
+  }
+  .main .table-wrap .pname .ib {
+    display: none;
+  }
+  .main .table-wrap .meter {
+    gap: 0;
+  }
+  .main .table-wrap .meter .m {
+    display: none;
+  }
+  .main .table-wrap .st {
+    padding: 0 8px 0 7px;
+    font-size: 12px;
   }
 }
