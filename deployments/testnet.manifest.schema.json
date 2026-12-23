@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cairn.local/schemas/testnet.manifest.v1.json",
+  "title": "Cairn Testnet deployment manifest",
+  "type": "object",
+  "required": ["schema", "network", "passphrase", "rpcUrl", "deployed", "contracts", "attacks"],
+  "properties": {
+    "schema": { "const": "cairn.testnet.manifest.v1" },
+    "network": { "const": "testnet" },
+    "passphrase": { "const": "Test SDF Network ; September 2015" },
+    "rpcUrl": { "type": "string" },
+    "deployed": { "type": "boolean" },
+    "deployedAt": { "type": ["string", "null"] },
+    "contracts": { "type": "object" },
+    "wasm": { "type": "object" },
+    "attacks": { "type": "array" },
+    "notes": { "type": "string" }
+  }
+}

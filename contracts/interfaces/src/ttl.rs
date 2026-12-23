@@ -1,0 +1,6 @@
+/// Ledger TTL hygiene for Protocol 30. ~5s ledgers.
+pub const DAY_IN_LEDGERS: u32 = 17_280;
+pub const INSTANCE_BUMP_THRESHOLD: u32 = DAY_IN_LEDGERS * 30;
+pub const INSTANCE_BUMP_AMOUNT: u32 = DAY_IN_LEDGERS * 60;
+pub const PERSISTENT_BUMP_THRESHOLD: u32 = DAY_IN_LEDGERS * 30;
+pub const PERSISTENT_BUMP_AMOUNT: u32 = DAY_IN_LEDGERS * 90;

@@ -1,0 +1,22 @@
+[package]
+name = "cairn-account"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Cairn org smart account: CAP-71-01/02 delegation, RBAC, CAP-84 routing, WASM-hash pin"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[features]
+schema-v2 = []
+
+[dependencies]
+soroban-sdk = { workspace = true }
+cairn-interfaces = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+cairn-rwa-token = { path = "../cairn-rwa-token" }

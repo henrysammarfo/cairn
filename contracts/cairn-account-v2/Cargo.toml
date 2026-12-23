@@ -1,0 +1,15 @@
+[package]
+name = "cairn-account-v2"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Cairn account fleet Wasm v2 (same storage schema, distinct Wasm hash for CAP-85 drills)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+cairn-interfaces = { workspace = true }

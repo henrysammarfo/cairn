@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "cursor/**"]
+  pull_request:
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+          components: rustfmt, clippy
+      - name: Install stellar-cli 30.0.1
+        run: cargo install --locked stellar-cli --version 30.0.1
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Build Wasm
+        run: stellar contract build
+      - name: Report Wasm sizes and checksums
+        run: |
+          echo "Cairn compiled Wasm sizes"
+          for f in target/wasm32v1-none/release/*.wasm; do
+            bytes=$(wc -c < "$f")
+            hash=$(sha256sum "$f" | awk '{print $1}')
+            echo "$(basename "$f") ${bytes} ${hash}"
+          done
+          sha256sum target/wasm32v1-none/release/*.wasm | tee wasm-checksums.txt
+      - name: Test
+        run: cargo test --workspace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-checksums
+          path: |
+            wasm-checksums.txt
+            target/wasm32v1-none/release/*.wasm
+
+  sdk:
+    runs-on: ubuntu-latest
+    needs: contracts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+      - name: Install stellar-cli 30.0.1
+        run: cargo install --locked stellar-cli --version 30.0.1
+      - name: Build Wasm for verifier
+        run: stellar contract build
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm --filter @cairn/sdk build
+      - run: node packages/sdk/dist/cli.js
+      - run: pnpm --filter @cairn/web build

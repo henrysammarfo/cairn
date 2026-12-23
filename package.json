@@ -1,0 +1,23 @@
+{
+  "name": "cairn",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cairn: institutional RWA treasury, partial-freeze liens, and CAP-85 fleet upgrades on Stellar Protocol 30",
+  "license": "MIT",
+  "packageManager": "pnpm@10.33.4",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild"]
+  },
+  "scripts": {
+    "build": "pnpm --filter @cairn/sdk build && pnpm --filter @cairn/web build",
+    "typecheck": "pnpm --filter @cairn/sdk typecheck && pnpm --filter @cairn/web typecheck",
+    "test": "pnpm --filter @cairn/sdk test",
+    "verify": "pnpm --filter @cairn/sdk build && node packages/sdk/dist/cli.js",
+    "verify:testnet": "node scripts/verify-testnet.mjs",
+    "wasm:report": "node scripts/report-wasm.mjs",
+    "dev": "pnpm --filter @cairn/web dev"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "schema": "cairn.testnet.manifest.v1",
+  "network": "testnet",
+  "passphrase": "Test SDF Network ; September 2015",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "deployed": false,
+  "deployedAt": null,
+  "contracts": {
+    "rwaToken": { "id": null, "wasmHash": null, "wasmBytes": null, "deployTx": null },
+    "account": { "id": null, "wasmHash": null, "wasmBytes": null, "deployTx": null },
+    "accountV2": { "id": null, "wasmHash": null, "wasmBytes": null, "deployTx": null },
+    "lienV1": { "id": null, "wasmHash": null, "wasmBytes": null, "deployTx": null },
+    "lien": { "id": null, "wasmHash": null, "wasmBytes": null, "deployTx": null },
+    "factory": { "id": null, "wasmHash": null, "wasmBytes": null, "deployTx": null }
+  },
+  "wasm": {
+    "builtAt": null,
+    "optimized": true,
+    "files": {}
+  },
+  "attacks": [
+    { "id": 1, "name": "crossAccountReplay", "tx": null, "blocked": null },
+    { "id": 2, "name": "epochRevoke", "tx": null, "blocked": null },
+    { "id": 3, "name": "capOrAllowlistBreach", "tx": null, "blocked": null },
+    { "id": 4, "name": "frozenTrancheTransfer", "tx": null, "blocked": null },
+    { "id": 5, "name": "nonKycLiquidation", "tx": null, "blocked": null },
+    { "id": 6, "name": "staleOracle", "tx": null, "blocked": null },
+    { "id": 7, "name": "staleWasmAfterUpgrade", "tx": null, "blocked": null }
+  ],
+  "notes": "Day 1 schema only. Populate contract IDs, WASM hashes, and stellar.expert tx links on Day 2 after a real Testnet deploy. Do not invent IDs."
+}

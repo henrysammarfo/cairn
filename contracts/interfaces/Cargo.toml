@@ -1,0 +1,13 @@
+[package]
+name = "cairn-interfaces"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Shared Cairn types and the Phase-2 ConfidentialSettlementAdapter trait"
+
+[lib]
+crate-type = ["lib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }

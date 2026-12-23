@@ -1,0 +1,34 @@
+[workspace]
+resolver = "2"
+members = [
+  "contracts/interfaces",
+  "contracts/cairn-rwa-token",
+  "contracts/cairn-account",
+  "contracts/cairn-account-v2",
+  "contracts/cairn-lien-v1",
+  "contracts/cairn-lien",
+  "contracts/cairn-factory",
+]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+rust-version = "1.91"
+
+[workspace.dependencies]
+soroban-sdk = { version = "=30.0.0", default-features = false }
+cairn-interfaces = { path = "contracts/interfaces" }
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
+
+[profile.release-with-logs]
+inherits = "release"
+debug-assertions = true

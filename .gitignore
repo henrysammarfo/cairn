@@ -1,0 +1,12 @@
+target/
+**/test_snapshots/
+node_modules/
+dist/
+.pnpm-store/
+*.wasm
+.env
+.env.local
+.DS_Store
+coverage/
+apps/web/dist/
+packages/sdk/dist/
