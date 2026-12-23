@@ -596,4 +596,40 @@ describe("Cairn Live-Only D1 Auth, Session, Isolation & Friendbot API", () => {
       assert.equal(checkMeBody.authenticated, false);
     }
   });
+
+  it("records and returns all Stage 6 on-chain action kinds cleanly in /api/txs", async () => {
+    const { verRes } = await signInFreshWallet(db); const cookie = extractCookie(verRes, "cairn_session")!;
+    const kinds = [
+      ["set_role", "Added spending limit for GABC…WXYZ"],
+      ["allow_recipient", "Allowed recipient GABC…WXYZ"],
+      ["register_dept", "Added department #7 (ops)"],
+      ["pledge_loan", "Opened Loan #3 — locked 1000 RWA to borrow 500 RWA"],
+      ["repay_loan", "Repaid Loan #3 and unlocked collateral"],
+    ] as const;
+
+    for (let i = 0; i < kinds.length; i++) {
+      const [kind, summary] = kinds[i]!;
+      const txHash = String(i + 1).repeat(64).slice(0, 64);
+      const res = await handleApiRequest(
+        new Request(`${ORIGIN}/api/txs`, {
+          method: "POST",
+          headers: { Origin: ORIGIN, Cookie: cookie, "Content-Type": "application/json" },
+          body: JSON.stringify({ txHash, kind, summary }),
+        }),
+        { DB: db }
+      );
+      assert.equal(res.status, 201, `Failed to record ${kind}`);
+    }
+
+    const listRes = await handleApiRequest(
+      new Request(`${ORIGIN}/api/txs`, { headers: { Origin: ORIGIN, Cookie: cookie } }),
+      { DB: db }
+    );
+    assert.equal(listRes.status, 200);
+    const data = (await listRes.json()) as { txs: Array<{ kind: string; summary: string }> };
+    assert.equal(data.txs.length, kinds.length);
+    for (const [kind] of kinds) {
+      assert.ok(data.txs.some((t) => t.kind === kind), `Missing recorded kind ${kind}`);
+    }
+  });
 });

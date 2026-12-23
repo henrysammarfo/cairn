@@ -33,6 +33,8 @@ export interface LiveLienItem {
 export interface LiveVaultSnapshot {
   id: string;
   label: string;
+  owner: string | null;
+  wasmHash: string | null;
   version: number | null;
   epoch: number | null;
   beaconEpoch: number | null;
@@ -41,6 +43,22 @@ export interface LiveVaultSnapshot {
   frozenBalance: bigint;
   unfrozenBalance: bigint;
   verified: boolean | null;
+}
+
+export interface LiveRoleSnapshot {
+  delegate: string;
+  role: number;
+  epoch: number;
+  maxPerTx: bigint;
+  windowCap: bigint;
+  windowSecs: number;
+  spent: bigint;
+  windowStart: number;
+  expiresAt: number;
+  allowedTarget: string;
+  allowedFn: string;
+  expectedWasmHash: string;
+  beaconEpoch: number;
 }
 
 export interface LiveWalletSnapshot {
@@ -58,7 +76,13 @@ export interface LiveTestnetSnapshot {
   protocolVersion: number;
   fetchedAt: string;
   factoryBeaconEpoch: number | null;
+  factoryGovernance: string | null;
+  fleetVersion: number | null;
   lienVersion: number | null;
+  lienAdmin: string | null;
+  lienThresholdBps: number | null;
+  lienPinned: boolean | null;
+  lienWasmHash: string | null;
   oraclePrice: bigint | null;
   oracleTimestamp: number | null;
   maxOracleAge: number | null;
@@ -79,6 +103,16 @@ export interface LiveAttackCheckResult {
 }
 
 const server = new rpc.Server(TESTNET_RPC_URL);
+
+function bytesToHex(val: unknown): string | null {
+  if (typeof val === "string" && /^[0-9a-fA-F]{64}$/.test(val)) return val.toLowerCase();
+  if (val instanceof Uint8Array && val.length === 32) {
+    return Array.from(val)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  return null;
+}
 
 async function simulateReadOnly<T = unknown>(
   contractId: string,
@@ -131,11 +165,16 @@ export function formatTokenUnits(raw: bigint, decimals = 7): string {
   return `${neg ? "-" : ""}${wholeStr}.${fracStr}`;
 }
 
-async function readVault(rwaId: string, vaultId: string, label: string): Promise<LiveVaultSnapshot> {
+export async function readVaultSnapshotById(
+  vaultId: string,
+  label = "Your Vault"
+): Promise<LiveVaultSnapshot> {
+  const rwaId = TESTNET_MANIFEST.contracts.rwaToken?.id!;
   const addrVal = new Address(vaultId).toScVal();
-  const [version, config, total, frozen, unfrozen, verified] = await Promise.all([
+  const [version, config, wasmHashRaw, total, frozen, unfrozen, verified] = await Promise.all([
     simulateReadOnly<number>(vaultId, "version"),
     simulateReadOnly<Record<string, unknown>>(vaultId, "config"),
+    simulateReadOnly<unknown>(vaultId, "wasm_hash"),
     simulateReadOnly<bigint>(rwaId, "balance", [addrVal]),
     simulateReadOnly<bigint>(rwaId, "frozen_balance", [addrVal]),
     simulateReadOnly<bigint>(rwaId, "unfrozen_balance", [addrVal]),
@@ -145,6 +184,8 @@ async function readVault(rwaId: string, vaultId: string, label: string): Promise
   return {
     id: vaultId,
     label,
+    owner: typeof config?.root_admin === "string" ? config.root_admin : null,
+    wasmHash: bytesToHex(wasmHashRaw),
     version: toNumSafe(version),
     epoch: toNumSafe(config?.epoch),
     beaconEpoch: toNumSafe(config?.beacon_epoch),
@@ -156,6 +197,54 @@ async function readVault(rwaId: string, vaultId: string, label: string): Promise
   };
 }
 
+export async function readVaultRoleById(
+  vaultId: string,
+  delegateAddress: string
+): Promise<LiveRoleSnapshot | null> {
+  try {
+    const rec = await simulateReadOnly<Record<string, unknown>>(vaultId, "role", [
+      new Address(delegateAddress.trim().toUpperCase()).toScVal(),
+    ]);
+    if (!rec || typeof rec !== "object") return null;
+    return {
+      delegate: delegateAddress.trim().toUpperCase(),
+      role: toNumSafe(rec.role) ?? 0,
+      epoch: toNumSafe(rec.epoch) ?? 0,
+      maxPerTx: toBigIntSafe(rec.max_per_tx),
+      windowCap: toBigIntSafe(rec.window_cap),
+      windowSecs: toNumSafe(rec.window_secs) ?? 0,
+      spent: toBigIntSafe(rec.spent),
+      windowStart: toNumSafe(rec.window_start) ?? 0,
+      expiresAt: toNumSafe(rec.expires_at) ?? 0,
+      allowedTarget: typeof rec.allowed_target === "string" ? rec.allowed_target : "",
+      allowedFn: typeof rec.allowed_fn === "string" ? rec.allowed_fn : "",
+      expectedWasmHash: bytesToHex(rec.expected_wasm_hash) ?? "",
+      beaconEpoch: toNumSafe(rec.beacon_epoch) ?? 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function mapLienRecord(id: number, rec: Record<string, unknown>): LiveLienItem {
+  const collateralAmount = toBigIntSafe(rec.collateral_amount ?? rec.amount ?? rec.principal);
+  const frozenAmount = toBigIntSafe(rec.frozen_amount ?? collateralAmount);
+  const borrowedAmount = toBigIntSafe(rec.borrowed_amount ?? 0n);
+  const status = toNumSafe(rec.status) ?? 1;
+  return {
+    id,
+    borrower: String(rec.borrower ?? ""),
+    collateralAmount,
+    frozenAmount,
+    borrowedAmount,
+    maxLtvBps: toNumSafe(rec.max_ltv_bps),
+    status,
+    amount: collateralAmount,
+    active: status === 1,
+    raw: rec,
+  };
+}
+
 export async function fetchLiveTestnetSnapshot(): Promise<LiveTestnetSnapshot> {
   const rwaId = TESTNET_MANIFEST.contracts.rwaToken?.id!;
   const vaultAId = TESTNET_MANIFEST.contracts.account?.id!;
@@ -163,41 +252,55 @@ export async function fetchLiveTestnetSnapshot(): Promise<LiveTestnetSnapshot> {
   const lienId = TESTNET_MANIFEST.contracts.lien?.id!;
   const factoryId = TESTNET_MANIFEST.contracts.factory?.id!;
 
-  const [latest, factoryBeacon, lienVersion, oracleQuote, maxOracleAge, vaultA, vaultB, lien1, lien2] =
-    await Promise.all([
-      server.getLatestLedger(),
-      simulateReadOnly<number>(factoryId, "beacon_epoch"),
-      simulateReadOnly<number>(lienId, "version"),
-      simulateReadOnly<{ price?: bigint; timestamp?: bigint }>(rwaId, "get_price"),
-      simulateReadOnly<bigint>(rwaId, "max_oracle_age"),
-      readVault(rwaId, vaultAId, "Vault A (Upgraded v2)"),
-      readVault(rwaId, vaultBId, "Vault B (Fleet peer)"),
-      simulateReadOnly<Record<string, unknown>>(lienId, "get_lien", [nativeToScVal(1n, { type: "u64" })]),
-      simulateReadOnly<Record<string, unknown>>(lienId, "get_lien", [nativeToScVal(2n, { type: "u64" })]),
-    ]);
+  const [
+    latest,
+    factoryConfig,
+    lienVersion,
+    lienConfig,
+    lienWasmRaw,
+    oracleQuote,
+    maxOracleAge,
+    vaultA,
+    vaultB,
+    lien1,
+    lien2,
+    lien3,
+    lien4,
+  ] = await Promise.all([
+    server.getLatestLedger(),
+    simulateReadOnly<Record<string, unknown>>(factoryId, "config"),
+    simulateReadOnly<number>(lienId, "version"),
+    simulateReadOnly<Record<string, unknown>>(lienId, "config"),
+    simulateReadOnly<unknown>(lienId, "wasm_hash"),
+    simulateReadOnly<{ price?: bigint; timestamp?: bigint }>(rwaId, "get_price"),
+    simulateReadOnly<bigint>(rwaId, "max_oracle_age"),
+    readVaultSnapshotById(vaultAId, "Vault A (Upgraded v2)"),
+    readVaultSnapshotById(vaultBId, "Vault B (Fleet peer)"),
+    simulateReadOnly<Record<string, unknown>>(lienId, "get_lien", [nativeToScVal(1n, { type: "u64" })]),
+    simulateReadOnly<Record<string, unknown>>(lienId, "get_lien", [nativeToScVal(2n, { type: "u64" })]),
+    simulateReadOnly<Record<string, unknown>>(lienId, "get_lien", [nativeToScVal(3n, { type: "u64" })]),
+    simulateReadOnly<Record<string, unknown>>(lienId, "get_lien", [nativeToScVal(4n, { type: "u64" })]),
+  ]);
 
   const liens: LiveLienItem[] = [];
   for (const [id, rec] of [
     [1, lien1],
     [2, lien2],
+    [3, lien3],
+    [4, lien4],
   ] as const) {
     if (rec && typeof rec === "object") {
-      const collateralAmount = toBigIntSafe(rec.collateral_amount ?? rec.amount ?? rec.principal);
-      const frozenAmount = toBigIntSafe(rec.frozen_amount ?? collateralAmount);
-      const borrowedAmount = toBigIntSafe(rec.borrowed_amount ?? 0n);
-      const status = toNumSafe(rec.status) ?? 1;
-      liens.push({
-        id,
-        borrower: String(rec.borrower ?? ""),
-        collateralAmount,
-        frozenAmount,
-        borrowedAmount,
-        maxLtvBps: toNumSafe(rec.max_ltv_bps),
-        status,
-        amount: collateralAmount,
-        active: status === 1,
-        raw: rec,
-      });
+      liens.push(mapLienRecord(id, rec));
+    }
+  }
+  // If more than 4 loans exist, read subsequent sequential IDs up to 12
+  if (lien4 && typeof lien4 === "object") {
+    for (let id = 5; id <= 12; id++) {
+      const rec = await simulateReadOnly<Record<string, unknown>>(lienId, "get_lien", [
+        nativeToScVal(BigInt(id), { type: "u64" }),
+      ]);
+      if (!rec || typeof rec !== "object") break;
+      liens.push(mapLienRecord(id, rec));
     }
   }
 
@@ -215,6 +318,8 @@ export async function fetchLiveTestnetSnapshot(): Promise<LiveTestnetSnapshot> {
     borrowerAccount = {
       id: primaryBorrower,
       label: "Borrower Treasury (Active Loans)",
+      owner: primaryBorrower,
+      wasmHash: null,
       version: null,
       epoch: null,
       beaconEpoch: null,
@@ -230,8 +335,14 @@ export async function fetchLiveTestnetSnapshot(): Promise<LiveTestnetSnapshot> {
     latestLedger: latest.sequence,
     protocolVersion: Number(latest.protocolVersion),
     fetchedAt: new Date().toISOString(),
-    factoryBeaconEpoch: toNumSafe(factoryBeacon),
+    factoryBeaconEpoch: toNumSafe(factoryConfig?.beacon_epoch),
+    factoryGovernance: typeof factoryConfig?.governance === "string" ? factoryConfig.governance : null,
+    fleetVersion: toNumSafe(factoryConfig?.fleet_version),
     lienVersion: toNumSafe(lienVersion),
+    lienAdmin: typeof lienConfig?.admin === "string" ? lienConfig.admin : null,
+    lienThresholdBps: toNumSafe(lienConfig?.liq_threshold_bps),
+    lienPinned: typeof lienConfig?.pinned === "boolean" ? lienConfig.pinned : null,
+    lienWasmHash: bytesToHex(lienWasmRaw),
     oraclePrice: oracleQuote?.price !== undefined ? toBigIntSafe(oracleQuote.price) : null,
     oracleTimestamp: toNumSafe(oracleQuote?.timestamp),
     maxOracleAge: toNumSafe(maxOracleAge),

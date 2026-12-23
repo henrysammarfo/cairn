@@ -9,6 +9,28 @@ import {
   rpc,
   scValToNative,
 } from "@stellar/stellar-sdk";
+import {
+  buildAllowRecipientOp,
+  buildBumpEpochOp,
+  buildFreezeVaultOp,
+  buildLiquidateLoanOp,
+  buildPayoutOp,
+  buildPinVaultOp,
+  buildPledgeLoanOp,
+  buildRegisterDeptOp,
+  buildRepayLoanOp,
+  buildRevokeRoleOp,
+  buildRouteDeptOp,
+  buildSetRoleOp,
+  buildUpgradeFleetOp,
+  buildUpgradeVaultOp,
+  plainContractError,
+  type CairnContract,
+  type PayoutOpParams,
+  type PledgeLoanOpParams,
+  type RouteDeptOpParams,
+  type SetRoleOpParams,
+} from "@cairn/sdk";
 import { TESTNET_MANIFEST } from "../data/testnet";
 import { api } from "./api";
 import { signTransactionWithActiveWallet } from "./wallet";
@@ -29,11 +51,16 @@ function hexToBytes(hex: string): Uint8Array {
   return bytes;
 }
 
+function shortAddr(a: string): string {
+  return `${a.slice(0, 6)}…${a.slice(-4)}`;
+}
+
 async function signSubmitAndRecord(
   walletAddress: string,
   operation: ReturnType<Contract["call"]>,
   kind: string,
   summary: string,
+  contractType: CairnContract = "cairn-account",
   summaryFromResult?: (returnValue: unknown) => string | null
 ): Promise<SubmittedTxResult> {
   const account = await server.getAccount(walletAddress);
@@ -45,7 +72,19 @@ async function signSubmitAndRecord(
     .setTimeout(60)
     .build();
 
-  const prepared = await server.prepareTransaction(rawTx);
+  // Real on-chain simulation preflight before asking the wallet to sign
+  const sim = await server.simulateTransaction(rawTx);
+  if (rpc.Api.isSimulationError(sim)) {
+    throw new Error(
+      plainContractError(
+        contractType,
+        sim.error || "",
+        "Stellar Testnet rejected this transaction during preflight check."
+      )
+    );
+  }
+
+  const prepared = rpc.assembleTransaction(rawTx, sim).build();
   const signedXdr = await signTransactionWithActiveWallet(prepared.toXDR(), walletAddress);
 
   const parsedSigned = TransactionBuilder.fromXDR(signedXdr, Networks.TESTNET);
@@ -84,7 +123,7 @@ async function signSubmitAndRecord(
 }
 
 /**
- * Permissionless on-chain deployment: creates a new live Cairn Vault on Stellar Testnet
+ * Deploys a brand-new live Cairn Account v2 contract directly on Stellar Testnet,
  * owned by the connected wallet.
  */
 export async function deployPersonalVaultOnTestnet(walletAddress: string): Promise<SubmittedTxResult> {
@@ -102,7 +141,7 @@ export async function deployPersonalVaultOnTestnet(walletAddress: string): Promi
       new Address(walletAddress).toScVal(),
       new Address(factoryId).toScVal(),
       new Address(rwaId).toScVal(),
-      nativeToScVal(1, { type: "u32" }),
+      nativeToScVal(2, { type: "u32" }),
     ],
   });
 
@@ -110,7 +149,8 @@ export async function deployPersonalVaultOnTestnet(walletAddress: string): Promi
     walletAddress,
     op,
     "deploy_vault",
-    `Created live Cairn Vault for ${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}`,
+    `Created live Cairn Vault for ${shortAddr(walletAddress)}`,
+    "cairn-account",
     (created) =>
       typeof created === "string" && /^C[A-Z2-7]{55}$/.test(created)
         ? `Created live Cairn Vault ${created}`
@@ -118,36 +158,206 @@ export async function deployPersonalVaultOnTestnet(walletAddress: string): Promi
   );
 }
 
-/**
- * Resets access on a user's deployed Cairn Vault so all prior helper approvals stop working immediately.
- */
 export async function bumpVaultEpochOnTestnet(
   walletAddress: string,
   vaultContractId: string
 ): Promise<SubmittedTxResult> {
-  const contract = new Contract(vaultContractId);
   return signSubmitAndRecord(
     walletAddress,
-    contract.call("bump_epoch"),
+    buildBumpEpochOp(vaultContractId),
     "bump_epoch",
-    `Reset helper access on vault ${vaultContractId.slice(0, 6)}…${vaultContractId.slice(-4)}`
+    `Reset helper access on vault ${shortAddr(vaultContractId)}`,
+    "cairn-account"
   );
 }
 
-/**
- * Pauses or resumes a user's deployed Cairn Vault live on-chain.
- */
 export async function toggleVaultFreezeOnTestnet(
   walletAddress: string,
   vaultContractId: string,
   freeze: boolean
 ): Promise<SubmittedTxResult> {
-  const contract = new Contract(vaultContractId);
   return signSubmitAndRecord(
     walletAddress,
-    contract.call(freeze ? "freeze" : "unfreeze"),
+    buildFreezeVaultOp(vaultContractId, freeze),
     freeze ? "freeze_vault" : "unfreeze_vault",
-    `${freeze ? "Paused" : "Resumed"} vault ${vaultContractId.slice(0, 6)}…${vaultContractId.slice(-4)}`
+    `${freeze ? "Paused" : "Resumed"} vault ${shortAddr(vaultContractId)}`,
+    "cairn-account"
+  );
+}
+
+export async function setVaultRoleOnTestnet(
+  walletAddress: string,
+  params: SetRoleOpParams
+): Promise<SubmittedTxResult> {
+  return signSubmitAndRecord(
+    walletAddress,
+    buildSetRoleOp(params),
+    "set_role",
+    `Added spending limit for ${shortAddr(params.delegate)} on vault ${shortAddr(params.vaultId)}`,
+    "cairn-account"
+  );
+}
+
+export async function revokeVaultRoleOnTestnet(
+  walletAddress: string,
+  vaultId: string,
+  delegate: string
+): Promise<SubmittedTxResult> {
+  return signSubmitAndRecord(
+    walletAddress,
+    buildRevokeRoleOp(vaultId, delegate),
+    "revoke_role",
+    `Removed spending limit for ${shortAddr(delegate)} on vault ${shortAddr(vaultId)}`,
+    "cairn-account"
+  );
+}
+
+export async function allowVaultRecipientOnTestnet(
+  walletAddress: string,
+  vaultId: string,
+  recipient: string,
+  allowed: boolean
+): Promise<SubmittedTxResult> {
+  return signSubmitAndRecord(
+    walletAddress,
+    buildAllowRecipientOp(vaultId, recipient, allowed),
+    allowed ? "allow_recipient" : "block_recipient",
+    `${allowed ? "Allowed" : "Blocked"} recipient ${shortAddr(recipient)} on vault ${shortAddr(vaultId)}`,
+    "cairn-account"
+  );
+}
+
+export async function registerVaultDeptOnTestnet(
+  walletAddress: string,
+  vaultId: string,
+  deptId: bigint,
+  label: string
+): Promise<SubmittedTxResult> {
+  return signSubmitAndRecord(
+    walletAddress,
+    buildRegisterDeptOp(vaultId, deptId, label),
+    "register_dept",
+    `Added department #${deptId.toString()} (${label.trim()}) on vault ${shortAddr(vaultId)}`,
+    "cairn-account"
+  );
+}
+
+export async function sendVaultPayoutOnTestnet(
+  walletAddress: string,
+  params: PayoutOpParams,
+  displayAmount: string
+): Promise<SubmittedTxResult> {
+  return signSubmitAndRecord(
+    walletAddress,
+    buildPayoutOp(params),
+    "payout",
+    `Sent ${displayAmount} RWA payout to ${shortAddr(params.to)} from vault ${shortAddr(params.vaultId)}`,
+    "cairn-account"
+  );
+}
+
+export async function routeVaultDeptOnTestnet(
+  walletAddress: string,
+  params: RouteDeptOpParams,
+  displayAmount: string
+): Promise<SubmittedTxResult> {
+  return signSubmitAndRecord(
+    walletAddress,
+    buildRouteDeptOp(params),
+    "route_dept",
+    `Routed ${displayAmount} RWA to department #${params.deptId.toString()} on vault ${shortAddr(params.vaultId)}`,
+    "cairn-rwa-token"
+  );
+}
+
+export async function upgradeVaultOnTestnet(
+  walletAddress: string,
+  vaultId: string,
+  newWasmHash: string
+): Promise<SubmittedTxResult> {
+  return signSubmitAndRecord(
+    walletAddress,
+    buildUpgradeVaultOp(vaultId, newWasmHash),
+    "upgrade_vault",
+    `Upgraded vault ${shortAddr(vaultId)} to version ${newWasmHash.slice(0, 8)}…`,
+    "cairn-account"
+  );
+}
+
+export async function pinVaultOnTestnet(
+  walletAddress: string,
+  vaultId: string
+): Promise<SubmittedTxResult> {
+  return signSubmitAndRecord(
+    walletAddress,
+    buildPinVaultOp(vaultId),
+    "pin_vault",
+    `Pinned vault ${shortAddr(vaultId)} to its current version`,
+    "cairn-account"
+  );
+}
+
+export async function pledgeLoanOnTestnet(
+  walletAddress: string,
+  params: Omit<PledgeLoanOpParams, "lienContractId" | "borrower">,
+  displayCollateral: string,
+  displayBorrow: string
+): Promise<SubmittedTxResult> {
+  const lienId = TESTNET_MANIFEST.contracts.lien?.id!;
+  return signSubmitAndRecord(
+    walletAddress,
+    buildPledgeLoanOp({ ...params, lienContractId: lienId, borrower: walletAddress }),
+    "pledge_loan",
+    `Locked ${displayCollateral} RWA to borrow ${displayBorrow} RWA`,
+    "cairn-lien",
+    (newLoanId) =>
+      typeof newLoanId === "bigint" || typeof newLoanId === "number"
+        ? `Opened Loan #${newLoanId.toString()} — locked ${displayCollateral} RWA to borrow ${displayBorrow} RWA`
+        : null
+  );
+}
+
+export async function repayLoanOnTestnet(
+  walletAddress: string,
+  loanId: bigint
+): Promise<SubmittedTxResult> {
+  const lienId = TESTNET_MANIFEST.contracts.lien?.id!;
+  return signSubmitAndRecord(
+    walletAddress,
+    buildRepayLoanOp(lienId, walletAddress, loanId),
+    "repay_loan",
+    `Repaid Loan #${loanId.toString()} and unlocked collateral`,
+    "cairn-lien"
+  );
+}
+
+export async function liquidateLoanOnTestnet(
+  walletAddress: string,
+  loanId: bigint,
+  expectedWasmHash?: string | null
+): Promise<SubmittedTxResult> {
+  const lienId = TESTNET_MANIFEST.contracts.lien?.id!;
+  return signSubmitAndRecord(
+    walletAddress,
+    buildLiquidateLoanOp(lienId, walletAddress, loanId, expectedWasmHash),
+    "liquidate_loan",
+    `Liquidated underwater Loan #${loanId.toString()}`,
+    "cairn-lien"
+  );
+}
+
+export async function upgradeFleetOnTestnet(
+  walletAddress: string,
+  accountWasmHash: string,
+  lienWasmHash: string
+): Promise<SubmittedTxResult> {
+  const factoryId = TESTNET_MANIFEST.contracts.factory?.id!;
+  return signSubmitAndRecord(
+    walletAddress,
+    buildUpgradeFleetOp(factoryId, accountWasmHash, lienWasmHash),
+    "upgrade_fleet",
+    `Upgraded vault fleet to ${accountWasmHash.slice(0, 8)}…`,
+    "cairn-factory"
   );
 }
 
@@ -184,8 +394,6 @@ export async function readVaultOwnershipOnTestnet(
 /**
  * Finds the vault this wallet created most recently, using the wallet's own saved
  * transaction history (synced across devices) plus live Stellar Testnet reads.
- * Newer records carry the vault address in the saved summary; older records are
- * resolved from the live transaction result while Testnet still keeps it.
  * A candidate only counts if the vault contract itself names this wallet as owner.
  */
 export async function findMyVaultOnTestnet(

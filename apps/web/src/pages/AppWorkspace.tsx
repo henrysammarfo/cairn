@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CairnLogo } from "../components/Logo";
 import { Icon, type IconName } from "../components/Icons";
+import { formatTxKind } from "@cairn/sdk";
 import { SlideDrawer } from "../components/SlideDrawer";
+import { VaultControlsPanel } from "../components/VaultControlsPanel";
 import { useToast, plainError } from "../components/Toast";
 import { api, type SavedTxRecord, type Theme, type VaultLabelRecord } from "../lib/api";
 import { useWallet } from "../lib/wallet";
@@ -32,19 +34,6 @@ const NAV_ITEMS: { id: TabId; label: string; icon: IconName }[] = [
   { id: "safety", label: "Safety Checks", icon: "shieldCheck" },
   { id: "wallet", label: "Wallet & Activity", icon: "wallet" },
 ];
-
-const TX_KIND_LABELS: Record<string, string> = {
-  deploy_vault: "Created vault",
-  bump_epoch: "Reset helper access",
-  freeze_vault: "Paused vault",
-  unfreeze_vault: "Resumed vault",
-};
-
-function plainTxKind(kind: string): string {
-  if (TX_KIND_LABELS[kind]) return TX_KIND_LABELS[kind];
-  const words = kind.replace(/[_-]+/g, " ").trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Transaction";
-}
 
 const ATTACK_LABELS: Record<number, { title: string; summary: string }> = {
   1: { title: "Spending locked funds", summary: "Transferring more than the unlocked share is blocked." },
@@ -295,7 +284,7 @@ export function AppWorkspace({
   const handleExportCsv = () => {
     const rows: string[][] = [
       ["RecordType", "Timestamp", "ActionOrLabel", "TargetOrHash", "Details"],
-      ...savedTxs.map((tx) => ["Transaction", tx.created_at, plainTxKind(tx.kind), tx.tx_hash, tx.summary]),
+      ...savedTxs.map((tx) => ["Transaction", tx.created_at, formatTxKind(tx.kind), tx.tx_hash, tx.summary]),
       ...vaultLabels.map((lbl) => ["VaultLabel", lbl.updated_at, lbl.label, lbl.target_address, lbl.note]),
     ];
     if (rows.length === 1) {
@@ -756,6 +745,16 @@ export function AppWorkspace({
                       <span>Get 10,000 test XLM</span>
                     </button>
                   </div>
+                  <div className="vault-controls-foot">
+                    <button
+                      type="button"
+                      className="link-inline link-button"
+                      onClick={() => navigate("/app/vaults?view=team")}
+                    >
+                      <span>Manage roles, payouts &amp; loans</span>
+                      <Icon name="arrowRight" size={13} />
+                    </button>
+                  </div>
                 </section>
               </div>
 
@@ -821,136 +820,28 @@ export function AppWorkspace({
 
           {/* TAB 2: VAULTS & LOANS */}
           {tab === "vaults" && (
-            <div className="app-stack">
-              <div className="app-page-head">
-                <div>
-                  <h1>Vaults &amp; active loans</h1>
-                  <p>Inspect every live vault balance and locked loan share on Stellar Testnet.</p>
-                </div>
-                <button
-                  type="button"
-                  className="btn pri sm"
-                  onClick={() => void handleCreateVault()}
-                  disabled={busyAction === "deploy"}
-                >
-                  <Icon name="plus" size={14} />
-                  <span>{busyAction === "deploy" ? "Creating…" : "Create my vault"}</span>
-                </button>
-              </div>
-
-              <div className="app-grid-2">
-                {trackedHolders.map((v) => {
-                  const custom = labelByAddress.get(v.id.toUpperCase());
-                  return (
-                  <section key={v.id} className="app-card">
-                    <div className="app-card-head">
-                      <div>
-                        <h2>{custom ? custom.label : v.label}</h2>
-                        <span className="mono table-secondary">
-                          {custom ? `${v.label} · ${shortHash(v.id, 8, 8)}` : shortHash(v.id, 8, 8)}
-                        </span>
-                        {custom?.note && <div className="table-secondary" style={{ marginTop: 2 }}>{custom.note}</div>}
-                      </div>
-                      <span className={`pill ${v.frozen ? "bad" : "accent"}`}>
-                        {v.frozen ? "Paused" : "Active"}
-                      </span>
-                    </div>
-                    <div className="vault-metrics">
-                      <div>
-                        <span>Total balance</span>
-                        <strong className="mono tabular">{formatTokenUnits(v.totalBalance)} RWA</strong>
-                      </div>
-                      <div>
-                        <span>Locked for loans</span>
-                        <strong className="mono tabular">{formatTokenUnits(v.frozenBalance)} RWA</strong>
-                      </div>
-                      <div>
-                        <span>Free to spend</span>
-                        <strong className="mono tabular">{formatTokenUnits(v.unfrozenBalance)} RWA</strong>
-                      </div>
-                      <div>
-                        <span>Safety rules</span>
-                        <strong className="mono tabular">
-                          {v.version !== null
-                            ? `v${v.version} · ${v.epoch ?? 1} reset${(v.epoch ?? 1) === 1 ? "" : "s"}`
-                            : v.verified
-                              ? "Verified holder"
-                              : "Standard"}
-                        </strong>
-                      </div>
-                    </div>
-                    <div className="inline-cta-row" style={{ marginTop: 16 }}>
-                      <a href={explorerHref(v.id)} target="_blank" rel="noreferrer" className="btn ghost xs">
-                        View on Stellar Expert <Icon name="arrowUpRight" size={13} />
-                      </a>
-                      {account && (
-                        <button
-                          type="button"
-                          className="btn ghost xs"
-                          onClick={() => {
-                            setLabelTarget(v.id);
-                            setLabelName(custom?.label || "");
-                            setLabelNote(custom?.note || "");
-                            setEditingAddress(custom ? v.id : null);
-                            setTab("wallet");
-                          }}
-                        >
-                          <Icon name="sliders" size={13} />
-                          <span>{custom ? "Edit label" : "Add label"}</span>
-                        </button>
-                      )}
-                    </div>
-                  </section>
-                  );
-                })}
-              </div>
-
-              <section className="app-card">
-                <div className="app-card-head">
-                  <h2>On-chain loan collateral records</h2>
-                  <span className="pill">{snapshot?.liens.length ?? 0} active · {formatTokenUnits(totalLocked)} RWA locked</span>
-                </div>
-                <div className="table-scroll" style={{ marginTop: 14 }}>
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>ID</th>
-                        <th>Borrower</th>
-                        <th>Borrowed</th>
-                        <th>Collateral locked</th>
-                        <th>Max LTV</th>
-                        <th>State</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(snapshot?.liens || []).map((l) => (
-                        <tr key={l.id}>
-                          <td className="mono">#{l.id}</td>
-                          <td>
-                            <a href={explorerHref(l.borrower)} target="_blank" rel="noreferrer" className="mono link-inline">
-                              {shortHash(l.borrower, 6, 6)} <Icon name="arrowUpRight" size={12} />
-                            </a>
-                          </td>
-                          <td className="mono tabular">{formatTokenUnits(l.borrowedAmount)} RWA</td>
-                          <td className="mono tabular">{formatTokenUnits(l.collateralAmount)} RWA</td>
-                          <td className="mono tabular">{l.maxLtvBps ? `${Math.round(l.maxLtvBps / 100)}%` : "Standard"}</td>
-                          <td>
-                            <span className={`pill ${l.active ? "accent" : ""}`}>
-                              {l.active ? "Active" : "Closed"}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                      {!loading && (snapshot?.liens.length ?? 0) === 0 && (
-                        <tr>
-                          <td colSpan={6} className="table-secondary">No active loan records found.</td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            </div>
+            <VaultControlsPanel
+              accountAddress={account?.walletAddress ?? null}
+              snapshot={snapshot}
+              walletLive={walletLive}
+              myVaultId={myVaultId}
+              myVaultFrozen={myVaultFrozen}
+              labelByAddress={labelByAddress}
+              busyAction={busyAction}
+              onRequireWallet={requireWallet}
+              onCreateVault={handleCreateVault}
+              onAfterTx={async (addr) => {
+                await Promise.all([loadAccountData(addr), loadNetwork()]);
+              }}
+              onEditLabel={(targetId, custom) => {
+                setLabelTarget(targetId);
+                setLabelName(custom?.label || "");
+                setLabelNote(custom?.note || "");
+                setEditingAddress(custom ? targetId : null);
+                setTab("wallet");
+              }}
+              onVaultFrozenChange={setMyVaultFrozen}
+            />
           )}
 
           {/* TAB 3: SAFETY CHECKS */}
@@ -1383,7 +1274,7 @@ export function AppWorkspace({
                     <tbody>
                       {savedTxs.map((tx) => (
                         <tr key={tx.tx_hash}>
-                          <td>{plainTxKind(tx.kind)}</td>
+                          <td>{formatTxKind(tx.kind)}</td>
                           <td>{tx.summary}</td>
                           <td>
                             <a href={txUrl(tx.tx_hash)} target="_blank" rel="noreferrer" className="mono link-inline">
