@@ -265,3 +265,16 @@ RUBRIC (1–10): first-glance clarity, simplicity, typography, space, colour, mo
 - **Inspected live:** motionsites.ai; github.com/Motionsites-AI (+ claude-skill release ZIP); uxdamini-skills.pages.dev (+ assets/SKILL.md, ZIP); cards402.com; alloy-stellar.vercel.app; oliopay.xyz; norafinance.xyz; vercel.com/geist/colors; godly.website (client-rendered, no content); blog.colosseum.com winners post.
 - **Skipped to save usage or not reachable as content:** the other 13 galleries in the liked "15 websites" list, asciiui.site, xbid.ai, and Nest (no public live URL). The UxDamini download buttons are gated behind a follow-and-paste step, but the skill files are served publicly under \`/assets/\`, which is where I read them.
 - Working files and screenshots: \`/workspace/uiux-research/\`.
+
+
+---
+
+## 9. Owner Approval & Day 2 Lock-In (Dec 23, 2026)
+
+- **Approved Logo:** **Option A (Stacked Stones)** — hand-built monochrome geometric vector SVG (`32×32` viewBox, three stacked rounded stones widest at the base). Used across header, app sidebar, mobile top bar, `/docs`, `public/favicon.svg`, and `public/manifest.webmanifest`.
+- **Approved UI:** All 11 Cairn v2 screens approved by Henry Sam Marfo (`t36u`, Dec 23, 2026).
+- **Iconography rule:** Single consistent monoline SVG icon set (Lucide paths, `1.6px` stroke, round caps/joins) across every screen. Zero AI-generated logos, zero emojis as UI icons, zero unrelated graphics.
+- **Polish fixes applied in `apps/web`:**
+  1. Open padlock icon (`unlock`) on **Free to use** across hero card, App Home, and mobile.
+  2. Unlocked `$0` pledges in Collateral display `—` instead of `High` safety level.
+- **Owner approval gate:** Any future visual/logo redesign requires rendering fresh screenshots and getting owner sign-off before shipping production UI changes.

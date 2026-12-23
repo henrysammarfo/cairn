@@ -116,3 +116,26 @@ Purpose: Zero-secret, self-contained handoff so any fresh Grok Bot account can c
 6. Deploy frontend to **Cloudflare Pages** (zero Vercel).
 7. Write skip-proof, no-video `README.md` with verifiable Testnet links and clone-and-run judge instructions.
 8. Flip repo visibility only at final submission; submit DoraHacks BUIDL by **Mon Dec 28, 2026** (ahead of **Tue Dec 29, 2026, 20:00 UTC**).
+
+
+---
+
+## 6. Day 2 Completed Status (Dec 23, 2026)
+
+- **Owner sign-off (`t36u`):** Approved **Option A (Stacked Stones)** geometric vector SVG logo and all 11 v2 UI screens, with pro geometric vector logos + single monoline SVG icon set (zero AI logos, zero emojis as UI icons) and owner approval gate before shipping UI changes.
+- **Stellar Protocol 30 Testnet deployment (zero real money spent — Friendbot only):**
+  - `rwaToken`: `CCNEQ4BQZWVYZWLT3M7UF4W3JKJKJFCSXXSKWVV634O3KU6AITL7LPOD`
+  - `factory`: `CDLXONCRLVOWX7LMTO5EYMAUTQ3NPXXB5ODJPB4FCBBFUFKX6Q5TFGLQ`
+  - `account` (Vault A, upgraded v1→v2 via CAP-85): `CCDMCIULKIZPFNHTOLA554GTU56ABUO2LQ75SXLJO3B6B52TYUHGFAE6`
+  - `accountV2`: `CC22LZPWPOVWOQ3UURWMX2A2DGWQA2HTGTYILYBUK5X6H64EJSPCUIK7`
+  - `lienV1`: `CAKMK4H4AD6KOQ3O5UN45TOVACZYWFQJG3MPOYLLSKCZXM7YWKSSXFVJ`
+  - `lien` (upgraded v1→v2 via CAP-85/86): `CBEX3I5AY7S34WL2QZRAJDJYG7CRPPK4TA4QSNTFIK3CVPNR5PGKO5DF`
+  - Live CAP-85/86 `upgrade_fleet` tx: `a23e32d9ed0b41a6d90467f84a51479189ea9caaac87fb0311ad01a6d9b05aa4`
+  - All 7 adversarial attacks executed on-chain and verified `FAILED` with exact expected `ContractError` codes (#4, #5, #11, #4, #7, #9, #15). All hashes recorded in `deployments/testnet.manifest.json`.
+  - `cargo test` (31/31), `pnpm test` (12/12), `pnpm verify` (19/19), and `pnpm verify:testnet` (live RPC) all pass.
+- **`apps/web` v2 rebuild:**
+  - Pitch-black `#000000` dark / crisp `#FFFFFF` light, Option A logo + `favicon.svg`, Lucide monoline SVGs, both polish fixes (open padlock on **Free to use**, `—` on unlocked `$0` pledge), wired to `deployments/testnet.manifest.json`, Cloudflare Pages–ready (`dist/` + `_redirects` + `wrangler.toml`, zero Vercel).
+- **Remaining for final submission:**
+  1. Deploy `apps/web/dist` to Cloudflare Pages (zero Vercel).
+  2. Polish `README.md` with live Cloudflare Pages URL + verifiable Testnet explorer table.
+  3. Flip repo public at submission and submit DoraHacks BUIDL ahead of Tue Dec 29, 2026 20:00 UTC.

@@ -1,4 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#1D4ED8"/>
-  <path d="M8 22 L16 8 L24 22 Z" fill="#FFFFFF"/>
+  <style>
+    rect { fill: #0A0A0A; }
+    @media (prefers-color-scheme: dark) { rect { fill: #FFFFFF; } }
+  </style>
+  <rect x="4" y="22.5" width="24" height="6" rx="3"/>
+  <rect x="8.5" y="13.25" width="18" height="6" rx="3"/>
+  <rect x="12.5" y="4" width="11" height="6" rx="3"/>
 </svg>

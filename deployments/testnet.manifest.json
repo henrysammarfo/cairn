@@ -3,29 +3,143 @@
   "network": "testnet",
   "passphrase": "Test SDF Network ; September 2015",
   "rpcUrl": "https://soroban-testnet.stellar.org",
-  "deployed": false,
-  "deployedAt": null,
+  "deployed": true,
+  "deployedAt": "2026-12-23T17:56:44.036Z",
   "contracts": {
-    "rwaToken": { "id": null, "wasmHash": null, "wasmBytes": null, "deployTx": null },
-    "account": { "id": null, "wasmHash": null, "wasmBytes": null, "deployTx": null },
-    "accountV2": { "id": null, "wasmHash": null, "wasmBytes": null, "deployTx": null },
-    "lienV1": { "id": null, "wasmHash": null, "wasmBytes": null, "deployTx": null },
-    "lien": { "id": null, "wasmHash": null, "wasmBytes": null, "deployTx": null },
-    "factory": { "id": null, "wasmHash": null, "wasmBytes": null, "deployTx": null }
+    "rwaToken": {
+      "id": "CCNEQ4BQZWVYZWLT3M7UF4W3JKJKJFCSXXSKWVV634O3KU6AITL7LPOD",
+      "wasmHash": "f3e21465aa918e197561474c86c7764c15795f1aba63a138ad9ea1bfadad4d80",
+      "wasmBytes": 9580,
+      "deployTx": "041985c4593de2d9014f521a26f1d49ce9d39538dd9a140d8a5a7046a41e541e"
+    },
+    "account": {
+      "id": "CCDMCIULKIZPFNHTOLA554GTU56ABUO2LQ75SXLJO3B6B52TYUHGFAE6",
+      "wasmHash": "be805bdfa80087fb905ac05a25bbf719afcd758c385250ad010c1d894e99e312",
+      "wasmBytes": 15471,
+      "deployTx": "43165d6f235d3819c019e047bc897ffb142da6770cb4b83ff8942ccff6e16e01"
+    },
+    "accountV2": {
+      "id": "CC22LZPWPOVWOQ3UURWMX2A2DGWQA2HTGTYILYBUK5X6H64EJSPCUIK7",
+      "wasmHash": "b7a70c07faf14206b7b48d05800c719ad6a782e5a9233eacb52f1318dc2d687d",
+      "wasmBytes": 15471,
+      "deployTx": "81e8c2dbda3327d0b74eb79a2642cacd4318bef0ebbbf2a761de89dd041c1609"
+    },
+    "lienV1": {
+      "id": "CAKMK4H4AD6KOQ3O5UN45TOVACZYWFQJG3MPOYLLSKCZXM7YWKSSXFVJ",
+      "wasmHash": "ddfe626c7a0c15ff313ab2e8c970437fda55cae4937f158dfba37e63f77835db",
+      "wasmBytes": 9598,
+      "deployTx": "b5677f355b0b8e518cfe94f52abf0602efc3a8bcd5e05d8f8623f3acdf0278ab"
+    },
+    "lien": {
+      "id": "CBEX3I5AY7S34WL2QZRAJDJYG7CRPPK4TA4QSNTFIK3CVPNR5PGKO5DF",
+      "wasmHash": "74a52d1bbeb9de60da318e0ba9469862b48390c1ab05f9cbb1447892327a88b3",
+      "wasmBytes": 9930,
+      "deployTx": "b33cf43b3558157321af8f32a1d6359ac44ad7825d162fb1d13ded87815dd20c"
+    },
+    "factory": {
+      "id": "CDLXONCRLVOWX7LMTO5EYMAUTQ3NPXXB5ODJPB4FCBBFUFKX6Q5TFGLQ",
+      "wasmHash": "3fa9e6e61d2257d5e8bcbbff84788215a65cec8b891b9c302bdf2abe6f36f21a",
+      "wasmBytes": 5765,
+      "deployTx": "6c2df553df516d449c3f83504371f8f7092ba0d14ca21cae178ca24f86d284c1"
+    }
   },
   "wasm": {
-    "builtAt": null,
+    "builtAt": "2026-12-23T17:56:44.036Z",
     "optimized": true,
-    "files": {}
+    "files": {
+      "cairn_rwa_token.wasm": {
+        "bytes": 9580,
+        "sha256": "f3e21465aa918e197561474c86c7764c15795f1aba63a138ad9ea1bfadad4d80"
+      },
+      "cairn_account.wasm": {
+        "bytes": 15471,
+        "sha256": "be805bdfa80087fb905ac05a25bbf719afcd758c385250ad010c1d894e99e312"
+      },
+      "cairn_account_v2.wasm": {
+        "bytes": 15471,
+        "sha256": "b7a70c07faf14206b7b48d05800c719ad6a782e5a9233eacb52f1318dc2d687d"
+      },
+      "cairn_lien_v1.wasm": {
+        "bytes": 9598,
+        "sha256": "ddfe626c7a0c15ff313ab2e8c970437fda55cae4937f158dfba37e63f77835db"
+      },
+      "cairn_lien.wasm": {
+        "bytes": 9930,
+        "sha256": "74a52d1bbeb9de60da318e0ba9469862b48390c1ab05f9cbb1447892327a88b3"
+      },
+      "cairn_factory.wasm": {
+        "bytes": 5765,
+        "sha256": "3fa9e6e61d2257d5e8bcbbff84788215a65cec8b891b9c302bdf2abe6f36f21a"
+      }
+    }
+  },
+  "lifecycleTxs": {
+    "mintBorrower": "e50a1d34c241ec2bd75a5b9fa4273172257cfe92a1759dfcd0cdf8bba4689ee5",
+    "pledgeV1": "9f81abc26ed38cc724f7a6c7e2ec80ed0863462a214ded03b48919eb49572f79",
+    "setRole": "552d27403cd251b88ab9ce38ca5aac9600a423d874d56c9299c5662b4dbb4573",
+    "bumpEpoch": "160e0d9a2e74a679cf6ee58b6f4fb1ccaf94d04c3e5659739d729eb2558ce185",
+    "upgradeFleet": "a23e32d9ed0b41a6d90467f84a51479189ea9caaac87fb0311ad01a6d9b05aa4",
+    "pledgeV2": "0e1378e142f2349a6cd810818aa7e5fd5577a9678f13c0ac3dda0384e6448baa",
+    "accountB": "CD7CPNC5TLT3W3SFSDM6ZMEPTW2IN2BIKTWCAHK4RBRLA5A3EOQXLO5Z",
+    "accountBTx": "e876d6c373ee8c6fe182ea3524301b97f09f3f36dcc40ed983f9a39c56184bea"
   },
   "attacks": [
-    { "id": 1, "name": "crossAccountReplay", "tx": null, "blocked": null },
-    { "id": 2, "name": "epochRevoke", "tx": null, "blocked": null },
-    { "id": 3, "name": "capOrAllowlistBreach", "tx": null, "blocked": null },
-    { "id": 4, "name": "frozenTrancheTransfer", "tx": null, "blocked": null },
-    { "id": 5, "name": "nonKycLiquidation", "tx": null, "blocked": null },
-    { "id": 6, "name": "staleOracle", "tx": null, "blocked": null },
-    { "id": 7, "name": "staleWasmAfterUpgrade", "tx": null, "blocked": null }
+    {
+      "id": 1,
+      "name": "crossAccountReplay",
+      "tx": "2f3d012652ffe734f769473e7259f9fff70128d6791c6e731ae9446b2725a23b",
+      "blocked": true,
+      "contractErrorCode": 4,
+      "ledger": 6404975
+    },
+    {
+      "id": 2,
+      "name": "epochRevoke",
+      "tx": "e14b359402c185ec991ade6e292203581bc4c9176ca6539fe06e66a7b022786f",
+      "blocked": true,
+      "contractErrorCode": 5,
+      "ledger": 6404923
+    },
+    {
+      "id": 3,
+      "name": "capOrAllowlistBreach",
+      "tx": "3b233b0a7dfe426775f4ec2123a5b3fe63b6751d567228d49d1bcc904e338cfe",
+      "blocked": true,
+      "contractErrorCode": 11,
+      "ledger": 6404976
+    },
+    {
+      "id": 4,
+      "name": "frozenTrancheTransfer",
+      "tx": "5afbf99f8fbab20ca22f32e34fff334a67219c4cc9b97993ce8c934e493b432b",
+      "blocked": true,
+      "contractErrorCode": 4,
+      "ledger": 6404977
+    },
+    {
+      "id": 5,
+      "name": "nonKycLiquidation",
+      "tx": "9b3af447ba70e54c1dcafe262c3d0f00ae8b1420d21913f92ae21819f9bdf387",
+      "blocked": true,
+      "contractErrorCode": 7,
+      "ledger": 6404978
+    },
+    {
+      "id": 6,
+      "name": "staleOracle",
+      "tx": "b83d551c0d99c14e24c5055e9862977136bfc817b0c12be8b52aef1ff09105fc",
+      "blocked": true,
+      "contractErrorCode": 9,
+      "ledger": 6404980
+    },
+    {
+      "id": 7,
+      "name": "staleWasmAfterUpgrade",
+      "tx": "002c88f13c7da7546ef1a40522dca6df38520ffca8c5dec61671b049277eea16",
+      "blocked": true,
+      "contractErrorCode": 15,
+      "ledger": 6404928
+    }
   ],
-  "notes": "Day 1 schema only. Populate contract IDs, WASM hashes, and stellar.expert tx links on Day 2 after a real Testnet deploy. Do not invent IDs."
+  "notes": "Live Stellar Protocol 30 Testnet deployment verified on Dec 23, 2026. All 6 contracts deployed, CAP-85/86 v1->v2 fleet upgrade executed, and all 7 adversarial attacks blocked on-chain with exact ContractError codes."
 }

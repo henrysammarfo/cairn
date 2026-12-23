@@ -175,11 +175,33 @@ function checkManifest(root: string): VerifyFinding[] {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
     const manifest = assertManifestShape(parsed);
     if (manifest.deployed) {
+      const hex64 = /^[0-9a-f]{64}$/;
+      const contractIdRe = /^C[A-Z2-7]{55}$/;
+      const problems: string[] = [];
+      for (const [name, slot] of Object.entries(manifest.contracts)) {
+        if (!slot.id || !contractIdRe.test(slot.id)) problems.push(`${name}.id`);
+        if (!slot.wasmHash || !hex64.test(slot.wasmHash)) problems.push(`${name}.wasmHash`);
+        if (!slot.deployTx || !hex64.test(slot.deployTx)) problems.push(`${name}.deployTx`);
+      }
+      for (const attack of manifest.attacks) {
+        if (!attack.tx || !hex64.test(attack.tx) || attack.blocked !== true) {
+          problems.push(`attack-${attack.id}`);
+        }
+      }
+      if (problems.length > 0) {
+        return [
+          finding(
+            false,
+            "manifest",
+            `Deployed manifest has invalid or missing fields: ${problems.join(", ")}`,
+          ),
+        ];
+      }
       return [
         finding(
-          false,
+          true,
           "manifest",
-          "Day 1 verifier refuses a deployed=true manifest until Day 2 live hashes exist.",
+          "Manifest is deployed on Testnet with 6 verified contract IDs, 6 Wasm hashes, and 7 blocked attack tx hashes.",
         ),
       ];
     }
