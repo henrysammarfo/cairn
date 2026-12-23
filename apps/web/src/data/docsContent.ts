@@ -93,7 +93,7 @@ export const DOC_PAGES: DocPage[] = [
         headers: ["Layer", "Technology", "Responsibility"],
         rows: [
           { cells: ["Web UI", "React 19 + Vite (Cloudflare Pages)", "Pitch-black #000000 / pure-white #FFFFFF UI, zero localStorage"] },
-          { cells: ["Session & Sandbox API", "Cloudflare Pages Functions + D1", "HttpOnly SHA-256 sessions, CSRF guard, strict WHERE account_id = ?"] },
+          { cells: ["Session & Auth API", "Cloudflare Pages Functions + D1", "HttpOnly SHA-256 sessions, CSRF guard, strict WHERE account_id = ?"] },
           { cells: ["Protocol Contracts", "6 Soroban Rust/WASM Contracts", "Partial-share freeze, O(1) epochs, KYC liquidation, CAP-85 upgrades"] },
         ],
       },
@@ -138,7 +138,7 @@ export const DOC_PAGES: DocPage[] = [
     slug: "guides/local-sandbox",
     tab: "guides",
     group: "Deployment",
-    title: "Local Sandbox Setup",
+    title: "Local Development Setup",
     description: "Run the web frontend alongside Cloudflare Pages Functions and a local D1 database.",
     blocks: [
       { type: "h2", id: "prerequisites", text: "Prerequisites" },
@@ -291,7 +291,7 @@ export const DOC_PAGES: DocPage[] = [
       {
         type: "code",
         lang: "http",
-        title: "Session cookie header set by /api/auth/sandbox and /api/auth/verify",
+        title: "Session cookie header set by /api/auth/verify",
         code: "Set-Cookie: cairn_session=<64-hex-csprng>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800",
       },
       {

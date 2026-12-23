@@ -2,7 +2,7 @@
 
 **Cairn lets a company lock only part of its tokenized treasury as collateral, keep the rest free to use, and let staff or payout bots act only within limits the owner sets.**
 
-**Live web app:** [cairn-c8q.pages.dev](https://cairn-c8q.pages.dev) (deployed on Cloudflare Pages; `/`, `/architecture`, `/app`, `/app/audit`, `/docs`, and `/favicon.svg` verified HTTP 200). The contracts are live on **Stellar Testnet (Protocol 30)**, and every claim below links to a public explorer page.
+**Live web app:** [cairn-c8q.pages.dev](https://cairn-c8q.pages.dev) (deployed on Cloudflare Pages). The contracts are live on **Stellar Testnet (Protocol 30)**, and every claim below links to a public explorer page.
 
 ## Live Stellar Testnet proof (Protocol 30)
 
@@ -44,36 +44,61 @@ Each attack was sent to Testnet and rejected by the contract. On Stellar, a reje
 | 6 | Liquidate using an outdated price | Blocked | `#9` | 6,404,980 | [`b83d551c…05fc`](https://stellar.expert/explorer/testnet/tx/b83d551c0d99c14e24c5055e9862977136bfc817b0c12be8b52aef1ff09105fc) |
 | 7 | Use an old approval after the code was upgraded | Blocked | `#15` | 6,404,928 | [`002c88f1…ea16`](https://stellar.expert/explorer/testnet/tx/002c88f13c7da7546ef1a40522dca6df38520ffca8c5dec61671b049277eea16) |
 
-`pnpm test:api        # Cloudflare D1 auth, HttpOnly cookie, CSRF & isolation tests
-pnpm verify:testnet  # Verify all 6 contracts, upgrade & 7 attacks live on Testnet
-pnpm e2e:live        # Full live E2E: fresh Friendbot wallet -> deploy Vault v2 -> bump_epoch -> 7/7 attacks` re-checks all of this against the live Testnet RPC. It confirms the network is on Protocol 30, that all 6 deploy transactions and the upgrade succeeded, and that all 7 attack transactions failed in the recorded ledgers.
+`pnpm verify:testnet` re-checks all of this against the live Testnet RPC. It confirms the network is on Protocol 30, that all deploy transactions and the upgrade succeeded, and that all 7 attack transactions failed in the recorded ledgers.
 
-## Run it in 2 minutes with your own setup
+## Live links
 
-You need Rust 1.91 or newer (with the `wasm32v1-none` target), Node 22.12 or newer, and pnpm 10. No API keys, no paid services, and no real money are needed. Nothing in this repo contains a secret key.
+| What | URL |
+|---|---|
+| Web app (landing page) | https://cairn-c8q.pages.dev |
+| Live Testnet app | https://cairn-c8q.pages.dev/app |
+| Documentation | https://cairn-c8q.pages.dev/docs |
+| Security & 7/7 proofs | https://cairn-c8q.pages.dev/security |
+| Backend health (Cloudflare D1 + Protocol 30) | https://cairn-c8q.pages.dev/api/health |
+| Live ledger status from Testnet RPC | https://cairn-c8q.pages.dev/api/chain/status |
+
+## Run it live end-to-end (judges and AI agents)
+
+You need Rust 1.91 or newer (with the `wasm32v1-none` target), Node 22.12 or newer (Node 24 recommended for `pnpm test:api`), and pnpm 10. No API keys, no paid services, no wallet, and no real money are needed. Every live command talks to the public Stellar Testnet RPC and uses free Friendbot test XLM. Nothing in this repo contains a secret key.
 
 ```bash
 git clone https://github.com/henrysammarfo/cairn.git
 cd cairn
 
-# 1. Contracts: build and run the Rust tests (50 tests)
+# 1. Contracts: build and run the Rust tests
 rustup target add wasm32v1-none
 cargo build --target wasm32v1-none --release   # or: stellar contract build (stellar-cli 30.x)
 cargo test --workspace
 
-# 2. SDK and read-only checks (12 SDK tests, 19 verifier checks)
+# 2. SDK, type checks, and static verifiers
 pnpm install
 pnpm typecheck
-pnpm test
-pnpm verify
+pnpm test            # SDK tests
+pnpm test:api        # Cloudflare D1 sessions, HttpOnly cookie, CSRF, and isolation tests
+pnpm verify          # static contract and WASM-hash checks
 
-# 3. Re-check the live Testnet proofs (read-only, public RPC)
+# 3. Re-check the recorded Testnet proofs (read-only, public RPC)
 pnpm verify:testnet
 
-# 4. Web app
+# 4. Full live end-to-end run on Stellar Protocol 30 Testnet
+#    Creates a fresh wallet, funds it with 10,000 test XLM from Friendbot,
+#    deploys a new Vault v2 from the verified on-chain code, bumps its epoch,
+#    and confirms all 7 attacks are still rejected on-chain.
+pnpm e2e:live
+
+# 5. Web app
 pnpm build
 pnpm --filter @cairn/web preview   # open http://127.0.0.1:4173
 ```
+
+What the live commands prove:
+
+- `pnpm verify:testnet` reads the live ledger and checks every contract, the v1 to v2 upgrade, and the 7 blocked attacks listed above.
+- `pnpm e2e:live` sends new transactions every time it runs and prints each fresh transaction hash and ledger number with a `stellar.expert` link. Nothing is replayed from saved responses.
+
+In the browser, [cairn-c8q.pages.dev/app](https://cairn-c8q.pages.dev/app) reads live Testnet state with no login. To send your own transactions, connect Freighter on Testnet, click **Fund 10,000 test XLM**, and approve each transaction in Freighter. Balances, pledges, and vault state always come from Stellar Testnet, never from the database. Cloudflare D1 only stores sign-in sessions (as SHA-256 hashes), single-use sign-in challenges, theme preference, and the hashes of transactions you submitted.
+
+Notes:
 
 - `pnpm verify` fails if a contract forgets to extend its storage lifetime (TTL), if a muxed address is read the wrong way, if a delegated approval is not pinned to exact contract code, or if a built `.wasm` file no longer matches the hash in the manifest.
 - `cargo build --target wasm32v1-none --release` needs no Stellar CLI. If you rebuild with a different compiler version, the `.wasm` hashes can differ from the manifest. The deployed on-chain hashes are listed in the manifest.
@@ -104,12 +129,16 @@ cairn-factory ── upgrades (CAP-85) ──> cairn-account  (vault: roles, lim
 |---|---|
 | `contracts/` | Soroban contracts (Rust, `soroban-sdk 30.0.0`) |
 | `packages/sdk/` | `@cairn/sdk`: code-pin helpers, delegated calls, error decoding, attack helpers |
-| `apps/web/` | React web app, reads live IDs from the manifest, ready for Cloudflare Pages |
+| `apps/web/` | React web app plus Cloudflare Pages Functions (`/api/*`) backed by D1 for sessions only |
+| `db/schema.sql` | D1 schema: `accounts`, `sessions`, `auth_challenges`, `saved_txs` |
+| `docs/mintlify/` | Mintlify documentation source (`docs.json` + `.mdx`) |
 | `deployments/testnet.manifest.json` | Live Testnet contract IDs, WASM hashes, and transaction hashes |
 | `scripts/verify-testnet.mjs` | Read-only live Testnet verifier |
+| `scripts/e2e-live-testnet.mjs` | Live end-to-end Testnet runner (`pnpm e2e:live`) |
 
 More detail:
 
+- Documentation: [cairn-c8q.pages.dev/docs](https://cairn-c8q.pages.dev/docs)
 - Design spec: [`docs/UI_UX_V2_SPEC.md`](docs/UI_UX_V2_SPEC.md)
 - Business model and SCF roadmap: [`docs/BUSINESS_MODEL_AND_SCF_ROADMAP.md`](docs/BUSINESS_MODEL_AND_SCF_ROADMAP.md)
 - Handoff notes: [`docs/GROKBOT_HANDOFF.md`](docs/GROKBOT_HANDOFF.md)
@@ -117,6 +146,7 @@ More detail:
 ## Original work and disclosures
 
 - Built from scratch for **Stellar Hacks: Full Orbit** (December 2026) on `soroban-sdk 30.0.0`. No prior code was reused.
+- Open-source tools used as-is: Soroban SDK 30.0.0, Stellar CLI 30.x, `@stellar/stellar-sdk`, React 19, Vite, TypeScript, Lucide-style monoline icons, and Cloudflare Pages with Pages Functions and D1. Freighter is used as the optional browser wallet.
 - The partial-freeze, identity-check, and price-feed logic in `cairn-rwa-token` is written in-house instead of using the OpenZeppelin Stellar contracts, because the latest OpenZeppelin Stellar crates (`stellar-tokens` / `stellar-access` 0.8.0) target `soroban-sdk ^28`.
 - Confidential settlement (ERC-7984) is only a Phase 2 interface stub (`contracts/interfaces/src/confidential_adapter.rs`). It is not implemented.
 - The business model describes planned revenue. It does not claim users, partners, or revenue that exist today.

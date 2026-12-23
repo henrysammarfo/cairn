@@ -254,9 +254,8 @@ export function LandingPage({
                 <span>Live on Stellar Protocol 30 Testnet</span>
               </div>
               <h1 className="hero-title">
-                Lock part of your treasury.
-                <br />
-                Keep the rest moving.
+                <span className="hero-line">Lock part of your treasury.</span>
+                <span className="hero-line">Keep the rest moving.</span>
               </h1>
               <p className="hero-sub">
                 Pledge only the shares you choose. The rest stays free for payroll, bills, and
@@ -328,8 +327,8 @@ export function LandingPage({
                 </div>
 
                 <div className="preview-footer">
-                  <span>Active helpers can only touch the {fmtUsd(freePreview)} free balance.</span>
-                  <Link to="/app" className="link sm-link">
+                  <span className="preview-note">Example split. Active helpers can only touch the {fmtUsd(freePreview)} free balance.</span>
+                  <Link to="/app" className="link sm-link try-live-link">
                     Try live <Icon name="arrowRight" size={14} />
                   </Link>
                 </div>
@@ -505,6 +504,7 @@ export function LandingPage({
               </div>
 
               <div className="step-panel-mock">
+                <div className="illus-label">Illustrative example, not a live balance</div>
                 {activeStep === 0 && (
                   <div className="mock-box">
                     <div className="mock-row head">

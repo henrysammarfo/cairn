@@ -193,8 +193,10 @@ export function SecurityPage({
           <span className="bento-icon"><Icon name="database" size={18} /></span>
           <h3>Strict D1 Account Isolation</h3>
           <p>
-            <code>account_id</code> is never accepted from request bodies or query strings. Every pledge, helper, and activity
-            query binds the authenticated session&apos;s <code>account_id</code> via parameterized SQL.
+            <code>account_id</code> is never accepted from request bodies or query strings. Every D1 query — session lookup in{" "}
+            <code>sessions</code>, account preferences in <code>accounts</code>, and your saved transaction log in{" "}
+            <code>saved_txs</code> — binds the authenticated session&apos;s <code>account_id</code> via parameterized SQL.
+            D1 holds no balances or pledges; those are always read live from Stellar Testnet.
           </p>
         </div>
         <div className="sec-card">
@@ -441,7 +443,7 @@ export function PrivacyPage({
         <section>
           <h2>1. What we store</h2>
           <p>
-            Cairn is designed to collect the absolute minimum needed to keep your sandbox or Testnet wallet session
+            Cairn is designed to collect the absolute minimum needed to keep your Testnet wallet session
             isolated and working reliably:
           </p>
           <ul>
@@ -472,17 +474,19 @@ export function PrivacyPage({
         <section>
           <h2>3. Data isolation &amp; deletion</h2>
           <p>
-            Every account row in Cloudflare D1 is isolated by a unique <code>account_id</code>. You can reset your sandbox
-            data at any time with <strong>Reset sandbox</strong>, or end and delete your active session immediately with{" "}
-            <strong>Sign out</strong>. Expired sessions are invalidated automatically after 7 days.
+            Every account row in Cloudflare D1 is isolated by a unique <code>account_id</code>. Clicking{" "}
+            <strong>Sign out</strong> deletes your session row from D1 and clears the <code>cairn_session</code> cookie
+            immediately. Expired sessions are invalidated automatically after 7 days. Disconnecting Freighter only stops
+            sharing your wallet with the browser; it does not change anything on-chain.
           </p>
         </section>
 
         <section>
           <h2>4. Public blockchain data</h2>
           <p>
-            Transactions linked to Stellar Testnet proofs on <code>stellar.expert</code> are public ledger records on the
-            Stellar Testnet network and cannot be edited or deleted by Cairn.
+            Transactions you sign with Freighter, and the Stellar Testnet proofs linked on <code>stellar.expert</code>, are
+            public ledger records on the Stellar Testnet network. They are permanent and cannot be edited or deleted by
+            Cairn or by signing out.
           </p>
         </section>
       </div>
@@ -503,11 +507,11 @@ export function TermsPage({
       onToggleTheme={onToggleTheme}
       kicker="Legal"
       title="Terms of Use"
-      subtitle="Effective December 23, 2026. Clear terms for using the Cairn Testnet sandbox and open-source software."
+      subtitle="Effective December 23, 2026. Clear terms for using the Cairn live Stellar Testnet app and open-source software."
     >
       <div className="legal-prose">
         <section>
-          <h2>1. Testnet sandbox — zero cash value</h2>
+          <h2>1. Stellar Testnet — zero cash value</h2>
           <p>
             Cairn operates on Stellar Protocol 30 Testnet using Friendbot test XLM and Testnet RWA tokens. Testnet assets have zero real-world monetary value and require zero real-money deposits.
           </p>
