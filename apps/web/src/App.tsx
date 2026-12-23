@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { LandingPage } from "./pages/LandingPage";
 import { AppWorkspace } from "./pages/AppWorkspace";
@@ -39,6 +39,22 @@ function ScrollToTop() {
 function AppShell() {
   const { account } = useWallet();
   const [theme, setTheme] = useState<Theme>(() => readThemeCookie());
+  const lastSyncedAccountIdRef = useRef<string | null>(null);
+
+  // Cross-device persistence: when a wallet signs in (or restores session on a new device),
+  // immediately apply the theme saved in Cloudflare D1 for that wallet.
+  useEffect(() => {
+    if (!account) {
+      lastSyncedAccountIdRef.current = null;
+      return;
+    }
+    if (lastSyncedAccountIdRef.current !== account.id) {
+      lastSyncedAccountIdRef.current = account.id;
+      if (account.theme === "light" || account.theme === "dark") {
+        setTheme(account.theme);
+      }
+    }
+  }, [account]);
 
   useEffect(() => {
     document.documentElement.classList.remove("dark", "light");

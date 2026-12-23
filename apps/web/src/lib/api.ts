@@ -8,6 +8,16 @@ export interface AccountInfo {
   createdAt: string;
 }
 
+export interface VaultLabelRecord {
+  id: number;
+  account_id: string;
+  target_address: string;
+  label: string;
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface SavedTxRecord {
   id: number;
   account_id: string;
@@ -81,6 +91,18 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   logout: () => apiFetch<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+  logoutAll: () => apiFetch<{ ok: boolean; revokedCount: number }>("/api/auth/logout-all", { method: "POST" }),
+  listLabels: () => apiFetch<{ labels: VaultLabelRecord[] }>("/api/labels"),
+  saveLabel: (payload: { targetAddress: string; label: string; note?: string }) =>
+    apiFetch<{ ok: boolean; labels: VaultLabelRecord[] }>("/api/labels", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteLabel: (targetAddress: string) =>
+    apiFetch<{ ok: boolean; labels: VaultLabelRecord[] }>(
+      `/api/labels?targetAddress=${encodeURIComponent(targetAddress)}`,
+      { method: "DELETE" }
+    ),
   faucet: (walletAddress: string) =>
     apiFetch<{ ok: boolean; alreadyFunded?: boolean; txHash?: string | null; error?: string }>("/api/faucet", {
       method: "POST",

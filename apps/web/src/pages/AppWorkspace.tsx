@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CairnLogo } from "../components/Logo";
 import { Icon, type IconName } from "../components/Icons";
 import { SlideDrawer } from "../components/SlideDrawer";
 import { useToast, plainError } from "../components/Toast";
-import { api, type SavedTxRecord, type Theme } from "../lib/api";
+import { api, type SavedTxRecord, type Theme, type VaultLabelRecord } from "../lib/api";
 import { useWallet } from "../lib/wallet";
 import {
   fetchLiveTestnetSnapshot,
@@ -41,6 +41,12 @@ const ATTACK_LABELS: Record<number, { title: string; summary: string }> = {
   7: { title: "Outdated helper after update", summary: "Old helper approvals stop working after a vault update." },
 };
 
+function sanitizeCsvCell(raw: string): string {
+  const s = String(raw ?? "").replace(/\r?\n/g, " ");
+  const safe = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+  return '"' + safe.replace(/"/g, '""') + '"';
+}
+
 export function AppWorkspace({
   theme,
   onToggleTheme,
@@ -71,7 +77,15 @@ export function AppWorkspace({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [walletLive, setWalletLive] = useState<LiveWalletSnapshot | null>(null);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState<string | null>(null);
+  const activeWalletRef = useRef<string | null>(null);
   const [savedTxs, setSavedTxs] = useState<SavedTxRecord[]>([]);
+  const [vaultLabels, setVaultLabels] = useState<VaultLabelRecord[]>([]);
+  const [labelTarget, setLabelTarget] = useState<string>(TESTNET_MANIFEST.contracts.account?.id || "");
+  const [labelName, setLabelName] = useState<string>("");
+  const [labelNote, setLabelNote] = useState<string>("");
+  const [editingAddress, setEditingAddress] = useState<string | null>(null);
   const [myVaultId, setMyVaultId] = useState<string | null>(null);
   const [myVaultFrozen, setMyVaultFrozen] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -101,24 +115,163 @@ export function AppWorkspace({
   }, [loadNetwork]);
 
   const loadAccountData = useCallback(async (addr: string) => {
+    activeWalletRef.current = addr;
+    setWalletLoading(true);
+    setWalletError(null);
     try {
-      const [live, txRes] = await Promise.all([
+      const [liveResult, txRes, labelRes] = await Promise.allSettled([
         fetchLiveWalletSnapshot(addr),
-        api.listTxs().catch(() => ({ txs: [] })),
+        api.listTxs(),
+        api.listLabels(),
       ]);
-      setWalletLive(live);
-      setSavedTxs(txRes.txs || []);
-    } catch {}
+      if (activeWalletRef.current !== addr) return;
+      if (liveResult.status === "fulfilled") {
+        setWalletLive(liveResult.value);
+      } else {
+        setWalletError("Could not read live Testnet balance. Tap Refresh to retry.");
+      }
+      if (txRes.status === "fulfilled") {
+        setSavedTxs(txRes.value.txs || []);
+      }
+      if (labelRes.status === "fulfilled") {
+        setVaultLabels(labelRes.value.labels || []);
+      }
+    } finally {
+      if (activeWalletRef.current === addr) {
+        setWalletLoading(false);
+      }
+    }
   }, []);
 
   useEffect(() => {
     if (account?.walletAddress) {
       void loadAccountData(account.walletAddress);
     } else {
+      activeWalletRef.current = null;
       setWalletLive(null);
+      setWalletLoading(false);
+      setWalletError(null);
       setSavedTxs([]);
+      setVaultLabels([]);
+      setEditingAddress(null);
+      setLabelName("");
+      setLabelNote("");
     }
   }, [account, loadAccountData]);
+
+  const labelByAddress = useMemo(() => {
+    const map = new Map<string, VaultLabelRecord>();
+    for (const item of vaultLabels) map.set(item.target_address.toUpperCase(), item);
+    return map;
+  }, [vaultLabels]);
+
+  const handleSaveLabel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const addr = requireWallet("Connect a wallet first to save personal vault labels.");
+    if (!addr) return;
+    const target = labelTarget.trim().toUpperCase();
+    const name = labelName.trim();
+    const note = labelNote.trim();
+    if (!/^[GC][A-Z2-7]{55}$/.test(target)) {
+      notify("err", "Choose a live vault or enter a valid Stellar C... or G... address.");
+      return;
+    }
+    if (!name) {
+      notify("err", "Enter a short label for this vault.");
+      return;
+    }
+    setBusyAction("saveLabel");
+    try {
+      const res = await api.saveLabel({ targetAddress: target, label: name, note });
+      setVaultLabels(res.labels || []);
+      setLabelName("");
+      setLabelNote("");
+      setEditingAddress(null);
+      notify("ok", `Saved label "${name}" to your wallet across devices.`);
+    } catch (err: any) {
+      notify("err", plainError(err, "Could not save vault label."));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDeleteLabel = async (targetAddress: string, labelTitle: string) => {
+    const addr = requireWallet("Connect a wallet first to manage saved labels.");
+    if (!addr) return;
+    setBusyAction(`del:${targetAddress}`);
+    try {
+      const res = await api.deleteLabel(targetAddress);
+      setVaultLabels(res.labels || []);
+      if (editingAddress === targetAddress) {
+        setEditingAddress(null);
+        setLabelName("");
+        setLabelNote("");
+      }
+      notify("ok", `Deleted label "${labelTitle}".`);
+    } catch (err: any) {
+      notify("err", plainError(err, "Could not delete vault label."));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleEditLabel = (item: VaultLabelRecord) => {
+    setLabelTarget(item.target_address);
+    setLabelName(item.label);
+    setLabelNote(item.note);
+    setEditingAddress(item.target_address);
+  };
+
+  const handleLogoutAll = async () => {
+    if (!account) return;
+    setBusyAction("logoutAll");
+    try {
+      const res = await api.logoutAll();
+      await disconnect();
+      push(
+        "ok",
+        res.revokedCount > 1
+          ? `Signed out across all ${res.revokedCount} devices.`
+          : "Signed out of all active devices."
+      );
+    } catch (err: any) {
+      notify("err", plainError(err, "Could not revoke active sessions."));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleCopyAddress = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify("ok", "Wallet address copied.");
+    } catch {
+      notify("err", "Could not copy address in this browser.");
+    }
+  };
+
+  const handleExportCsv = () => {
+    const rows: string[][] = [
+      ["RecordType", "Timestamp", "ActionOrLabel", "TargetOrHash", "Details"],
+      ...savedTxs.map((tx) => ["Transaction", tx.created_at, tx.kind, tx.tx_hash, tx.summary]),
+      ...vaultLabels.map((lbl) => ["VaultLabel", lbl.updated_at, lbl.label, lbl.target_address, lbl.note]),
+    ];
+    if (rows.length === 1) {
+      push("info", "No saved transactions or vault labels to export yet.");
+      return;
+    }
+    const csv = rows.map((r) => r.map(sanitizeCsvCell).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = `cairn-activity-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(blobUrl);
+    notify("ok", "Exported activity and vault labels as CSV.");
+  };
 
   const requireWallet = (reason: string): string | null => {
     if (!account) {
@@ -551,11 +704,16 @@ export function AppWorkspace({
                       </tr>
                     </thead>
                     <tbody>
-                      {trackedHolders.map((v) => (
+                      {trackedHolders.map((v) => {
+                        const custom = labelByAddress.get(v.id.toUpperCase());
+                        return (
                         <tr key={v.id}>
                           <td>
-                            <div className="table-primary">{v.label}</div>
-                            <div className="table-secondary mono">{shortHash(v.id, 6, 6)}</div>
+                            <div className="table-primary">{custom ? custom.label : v.label}</div>
+                            <div className="table-secondary mono">
+                              {custom ? `${v.label} · ${shortHash(v.id, 6, 6)}` : shortHash(v.id, 6, 6)}
+                            </div>
+                            {custom?.note && <div className="table-secondary">{custom.note}</div>}
                           </td>
                           <td className="mono tabular">{formatTokenUnits(v.totalBalance)}</td>
                           <td className="mono tabular">{formatTokenUnits(v.frozenBalance)}</td>
@@ -571,7 +729,8 @@ export function AppWorkspace({
                             </a>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                       {loading && (
                         <tr>
                           <td colSpan={6} className="table-secondary">Loading live Stellar Testnet state…</td>
@@ -604,12 +763,17 @@ export function AppWorkspace({
               </div>
 
               <div className="app-grid-2">
-                {trackedHolders.map((v) => (
+                {trackedHolders.map((v) => {
+                  const custom = labelByAddress.get(v.id.toUpperCase());
+                  return (
                   <section key={v.id} className="app-card">
                     <div className="app-card-head">
                       <div>
-                        <h2>{v.label}</h2>
-                        <span className="mono table-secondary">{shortHash(v.id, 8, 8)}</span>
+                        <h2>{custom ? custom.label : v.label}</h2>
+                        <span className="mono table-secondary">
+                          {custom ? `${v.label} · ${shortHash(v.id, 8, 8)}` : shortHash(v.id, 8, 8)}
+                        </span>
+                        {custom?.note && <div className="table-secondary" style={{ marginTop: 2 }}>{custom.note}</div>}
                       </div>
                       <span className={`pill ${v.frozen ? "bad" : "accent"}`}>
                         {v.frozen ? "Paused" : "Active"}
@@ -639,13 +803,30 @@ export function AppWorkspace({
                         </strong>
                       </div>
                     </div>
-                    <div style={{ marginTop: 16 }}>
+                    <div className="inline-cta-row" style={{ marginTop: 16 }}>
                       <a href={explorerHref(v.id)} target="_blank" rel="noreferrer" className="btn ghost xs">
                         View on Stellar Expert <Icon name="arrowUpRight" size={13} />
                       </a>
+                      {account && (
+                        <button
+                          type="button"
+                          className="btn ghost xs"
+                          onClick={() => {
+                            setLabelTarget(v.id);
+                            setLabelName(custom?.label || "");
+                            setLabelNote(custom?.note || "");
+                            setEditingAddress(custom ? v.id : null);
+                            setTab("wallet");
+                          }}
+                        >
+                          <Icon name="sliders" size={13} />
+                          <span>{custom ? "Edit label" : "Add label"}</span>
+                        </button>
+                      )}
                     </div>
                   </section>
-                ))}
+                  );
+                })}
               </div>
 
               <section className="app-card">
@@ -796,18 +977,28 @@ export function AppWorkspace({
                     <div>
                       <span>Test XLM balance</span>
                       <strong className="mono tabular">
-                        {walletLive?.xlmBalance ? `${Number(walletLive.xlmBalance).toLocaleString()} XLM` : "Not funded yet"}
+                        {walletLoading && !walletLive
+                          ? "Loading…"
+                          : walletError && !walletLive
+                            ? "Unavailable"
+                            : walletLive?.xlmBalance
+                              ? `${Number(walletLive.xlmBalance).toLocaleString()} XLM`
+                              : "Not funded yet"}
                       </strong>
                     </div>
                     <div>
                       <span>Your RWA balance</span>
                       <strong className="mono tabular">
-                        {walletLive ? formatTokenUnits(walletLive.rwaTotal) : "0"} RWA
+                        {walletLoading && !walletLive
+                          ? "Loading…"
+                          : walletError && !walletLive
+                            ? "Unavailable"
+                            : `${formatTokenUnits(walletLive?.rwaTotal ?? 0n)} RWA`}
                       </strong>
                     </div>
                     <div>
                       <span>Session</span>
-                      <strong>Secure cookie · zero browser storage</strong>
+                      <strong>Synced across devices · zero local storage</strong>
                     </div>
                   </div>
                 ) : (
@@ -816,6 +1007,12 @@ export function AppWorkspace({
                     <strong>Connect wallet</strong> in the top bar whenever you want to sign live
                     transactions with Varial (formerly Freighter), xBull, Albedo, or any compatible
                     Stellar wallet.
+                  </p>
+                )}
+
+                {walletError && account && (
+                  <p className="app-card-note" style={{ marginTop: 10 }}>
+                    {walletError}
                   </p>
                 )}
 
@@ -830,13 +1027,255 @@ export function AppWorkspace({
                       <Icon name="plus" size={14} />
                       <span>{busyAction === "faucet" ? "Sending…" : "Get 10,000 test XLM"}</span>
                     </button>
-                    <button type="button" className="btn bad sm" onClick={() => {
-                    void disconnect().then(() => push("info", "Wallet disconnected."));
-                  }}>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => void handleCopyAddress(account.walletAddress)}
+                    >
+                      <Icon name="copy" size={14} />
+                      <span>Copy address</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => void loadAccountData(account.walletAddress)}
+                      disabled={walletLoading}
+                    >
+                      <Icon name="refresh" size={14} />
+                      <span>{walletLoading ? "Refreshing…" : "Refresh balance"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn bad sm"
+                      onClick={() => {
+                        void disconnect().then(() => push("info", "Wallet disconnected."));
+                      }}
+                    >
                       <Icon name="logOut" size={14} />
                       <span>Disconnect</span>
                     </button>
                   </div>
+                )}
+              </section>
+
+              <section className="app-card">
+                <div className="app-card-head">
+                  <h2>Settings &amp; session security</h2>
+                  <span className="pill">{account ? "Synced to wallet" : "Local session"}</span>
+                </div>
+                <div className="settings-list" style={{ marginTop: 14 }}>
+                  <div className="settings-row">
+                    <div>
+                      <div className="table-primary">Appearance</div>
+                      <div className="table-secondary">
+                        {account
+                          ? `Saved as ${theme === "dark" ? "Dark" : "Light"} mode — applies automatically on every phone or browser you sign in to.`
+                          : "Choose Dark or Light mode. Sign in with a wallet to sync your choice across devices."}
+                      </div>
+                    </div>
+                    <button type="button" className="btn ghost sm" onClick={onToggleTheme}>
+                      <Icon name={theme === "dark" ? "sun" : "moon"} size={14} />
+                      <span>{theme === "dark" ? "Switch to Light" : "Switch to Dark"}</span>
+                    </button>
+                  </div>
+
+                  <div className="settings-row">
+                    <div>
+                      <div className="table-primary">Export activity &amp; labels</div>
+                      <div className="table-secondary">
+                        Download your verified transaction history and personal vault labels as a clean CSV file.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={handleExportCsv}
+                      disabled={!account || (savedTxs.length === 0 && vaultLabels.length === 0)}
+                    >
+                      <Icon name="fileText" size={14} />
+                      <span>Export CSV</span>
+                    </button>
+                  </div>
+
+                  <div className="settings-row">
+                    <div>
+                      <div className="table-primary">Sign out all devices</div>
+                      <div className="table-secondary">
+                        Immediately revoke every active Cairn session cookie for this wallet across all phones and browsers.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn bad sm"
+                      onClick={() => void handleLogoutAll()}
+                      disabled={!account || busyAction === "logoutAll"}
+                    >
+                      <Icon name="shieldCheck" size={14} />
+                      <span>{busyAction === "logoutAll" ? "Revoking…" : "Sign out all devices"}</span>
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              <section className="app-card">
+                <div className="app-card-head">
+                  <div>
+                    <h2>Personal vault labels &amp; notes</h2>
+                    <p className="app-card-note" style={{ marginTop: 4 }}>
+                      Give any vault a friendly name (like "Payroll Treasury"). Private to your wallet and synced across devices — never alters on-chain data.
+                    </p>
+                  </div>
+                  <span className="pill">{vaultLabels.length} saved</span>
+                </div>
+
+                {account ? (
+                  <>
+                    <form className="label-form" onSubmit={(e) => void handleSaveLabel(e)}>
+                      <div className="label-form-grid">
+                        <label className="field-group">
+                          <span>Vault or address</span>
+                          <select
+                            className="field-input"
+                            value={
+                              trackedHolders.some((h) => h.id === labelTarget) || (myVaultId && myVaultId === labelTarget)
+                                ? labelTarget
+                                : "__custom__"
+                            }
+                            onChange={(e) => {
+                              if (e.target.value !== "__custom__") setLabelTarget(e.target.value);
+                            }}
+                          >
+                            {trackedHolders.map((h) => (
+                              <option key={h.id} value={h.id}>
+                                {h.label} ({shortHash(h.id, 6, 4)})
+                              </option>
+                            ))}
+                            {myVaultId && (
+                              <option value={myVaultId}>Your deployed vault ({shortHash(myVaultId, 6, 4)})</option>
+                            )}
+                            <option value="__custom__">Custom Stellar C… or G… address</option>
+                          </select>
+                        </label>
+                        <label className="field-group">
+                          <span>Address (C… or G…)</span>
+                          <input
+                            type="text"
+                            className="field-input mono"
+                            value={labelTarget}
+                            onChange={(e) => setLabelTarget(e.target.value)}
+                            placeholder="CCDMCI…"
+                            maxLength={56}
+                            required
+                          />
+                        </label>
+                        <label className="field-group">
+                          <span>Friendly label</span>
+                          <input
+                            type="text"
+                            className="field-input"
+                            value={labelName}
+                            onChange={(e) => setLabelName(e.target.value)}
+                            placeholder="e.g. Payroll Treasury"
+                            maxLength={48}
+                            required
+                          />
+                        </label>
+                        <label className="field-group">
+                          <span>Optional note</span>
+                          <input
+                            type="text"
+                            className="field-input"
+                            value={labelNote}
+                            onChange={(e) => setLabelNote(e.target.value)}
+                            placeholder="e.g. Q4 operating reserve"
+                            maxLength={160}
+                          />
+                        </label>
+                      </div>
+                      <div className="inline-cta-row" style={{ marginTop: 12 }}>
+                        <button
+                          type="submit"
+                          className="btn pri sm"
+                          disabled={busyAction === "saveLabel"}
+                        >
+                          <Icon name="check" size={14} />
+                          <span>
+                            {busyAction === "saveLabel"
+                              ? "Saving…"
+                              : editingAddress
+                                ? "Update label"
+                                : "Save label"}
+                          </span>
+                        </button>
+                        {editingAddress && (
+                          <button
+                            type="button"
+                            className="btn ghost sm"
+                            onClick={() => {
+                              setEditingAddress(null);
+                              setLabelName("");
+                              setLabelNote("");
+                            }}
+                          >
+                            Cancel edit
+                          </button>
+                        )}
+                      </div>
+                    </form>
+
+                    <div className="table-scroll" style={{ marginTop: 16 }}>
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Label</th>
+                            <th>Address</th>
+                            <th>Note</th>
+                            <th>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {vaultLabels.map((item) => (
+                            <tr key={item.target_address}>
+                              <td className="table-primary">{item.label}</td>
+                              <td className="mono">{shortHash(item.target_address, 6, 6)}</td>
+                              <td className="table-secondary">{item.note || "—"}</td>
+                              <td>
+                                <div className="inline-cta-row">
+                                  <button
+                                    type="button"
+                                    className="btn ghost xs"
+                                    onClick={() => handleEditLabel(item)}
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn bad xs"
+                                    onClick={() => void handleDeleteLabel(item.target_address, item.label)}
+                                    disabled={busyAction === `del:${item.target_address}`}
+                                  >
+                                    <Icon name="trash" size={12} />
+                                    <span>Delete</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                          {vaultLabels.length === 0 && (
+                            <tr>
+                              <td colSpan={4} className="table-secondary">
+                                No personal vault labels saved yet. Add one above to organize your vaults across devices.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                ) : (
+                  <p className="app-card-note" style={{ marginTop: 12 }}>
+                    Connect your Stellar wallet to create, edit, or delete personal vault labels synced across all your devices.
+                  </p>
                 )}
               </section>
 

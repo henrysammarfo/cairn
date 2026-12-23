@@ -36,7 +36,21 @@ export interface AccountRow {
   updated_at: string;
 }
 
-export interface SavedTxRow {
+export interface VaultLabelRow {
+  id: number;
+  account_id: string;
+  target_address: string;
+  label: string;
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+function isValidStellarTargetAddress(addr: string): boolean {
+  return /^[GC][A-Z2-7]{55}$/.test(addr);
+}
+
+interface SavedTxRow {
   id: number;
   account_id: string;
   tx_hash: string;
@@ -806,6 +820,85 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       .bind(account.id)
       .all<SavedTxRow>();
     return json({ ok: true, txs: rows.results }, 201);
+  }
+
+  // POST /api/auth/logout-all — revoke every active session for this wallet across all devices
+  if (method === "POST" && path === "/api/auth/logout-all") {
+    const res = await env.DB.prepare("DELETE FROM sessions WHERE account_id = ?")
+      .bind(account.id)
+      .run();
+    const revokedCount = Number(res.meta?.changes ?? 0);
+    return json({ ok: true, revokedCount }, 200, [buildSessionCookie("", request, 0)]);
+  }
+
+  // GET /api/labels — list per-wallet custom vault labels & notes
+  if (method === "GET" && path === "/api/labels") {
+    const rows = await env.DB.prepare(
+      "SELECT id, account_id, target_address, label, note, created_at, updated_at FROM vault_labels WHERE account_id = ? ORDER BY updated_at DESC, id DESC LIMIT 50"
+    )
+      .bind(account.id)
+      .all<VaultLabelRow>();
+    return json({ labels: rows.results });
+  }
+
+  // PUT /api/labels — create or update a personal label & note for a vault/address (per-wallet isolated)
+  if (method === "PUT" && path === "/api/labels") {
+    const body = await readJsonBody<{ targetAddress?: string; label?: string; note?: string }>(request);
+    const targetAddress = typeof body?.targetAddress === "string" ? body.targetAddress.trim().toUpperCase() : "";
+    const label = typeof body?.label === "string" ? body.label.trim().slice(0, 48) : "";
+    const note = typeof body?.note === "string" ? body.note.trim().slice(0, 160) : "";
+
+    if (!isValidStellarTargetAddress(targetAddress)) {
+      return json({ error: "Enter a valid Stellar vault (C...) or account (G...) address" }, 400);
+    }
+    if (!label) {
+      return json({ error: "Enter a short label (1–48 characters)" }, 400);
+    }
+
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO vault_labels (account_id, target_address, label, note, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(account_id, target_address) DO UPDATE SET
+         label = excluded.label,
+         note = excluded.note,
+         updated_at = excluded.updated_at`
+    )
+      .bind(account.id, targetAddress, label, note, nowIso, nowIso)
+      .run();
+
+    const rows = await env.DB.prepare(
+      "SELECT id, account_id, target_address, label, note, created_at, updated_at FROM vault_labels WHERE account_id = ? ORDER BY updated_at DESC, id DESC LIMIT 50"
+    )
+      .bind(account.id)
+      .all<VaultLabelRow>();
+    return json({ ok: true, labels: rows.results }, 200);
+  }
+
+  // DELETE /api/labels — delete one of this wallet's own saved vault labels
+  if (method === "DELETE" && path === "/api/labels") {
+    let targetAddress = (url.searchParams.get("targetAddress") || "").trim().toUpperCase();
+    if (!targetAddress) {
+      const body = await readJsonBody<{ targetAddress?: string }>(request);
+      targetAddress = typeof body?.targetAddress === "string" ? body.targetAddress.trim().toUpperCase() : "";
+    }
+    if (!isValidStellarTargetAddress(targetAddress)) {
+      return json({ error: "Enter a valid Stellar vault (C...) or account (G...) address" }, 400);
+    }
+    const del = await env.DB.prepare(
+      "DELETE FROM vault_labels WHERE account_id = ? AND target_address = ?"
+    )
+      .bind(account.id, targetAddress)
+      .run();
+    if (!del.meta || del.meta.changes === 0) {
+      return json({ error: "Saved label not found for this wallet" }, 404);
+    }
+    const rows = await env.DB.prepare(
+      "SELECT id, account_id, target_address, label, note, created_at, updated_at FROM vault_labels WHERE account_id = ? ORDER BY updated_at DESC, id DESC LIMIT 50"
+    )
+      .bind(account.id)
+      .all<VaultLabelRow>();
+    return json({ ok: true, labels: rows.results }, 200);
   }
 
   // PATCH /api/preferences

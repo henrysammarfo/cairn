@@ -2705,3 +2705,71 @@ html.light ::-webkit-scrollbar-thumb {
 html.light ::-webkit-scrollbar-thumb:hover {
   background: #a1a1aa;
 }
+
+/* Stage 4: Settings rows & personal vault label form (pitch-black / pure-white, 360px responsive) */
+.settings-list {
+  display: flex;
+  flex-direction: column;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.settings-row:first-child {
+  border-top: none;
+  padding-top: 4px;
+}
+.settings-row:last-child {
+  padding-bottom: 2px;
+}
+.label-form {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-soft, transparent);
+}
+.label-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.field-group > span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sec);
+}
+.field-input {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  font-size: 13.5px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: 8px;
+  outline: none;
+  transition: border-color 140ms ease;
+}
+.field-input:focus {
+  border-color: var(--fg);
+}
+@media (max-width: 680px) {
+  .settings-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .label-form-grid {
+    grid-template-columns: 1fr;
+  }
+}

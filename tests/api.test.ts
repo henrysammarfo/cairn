@@ -392,4 +392,208 @@ describe("Cairn Live-Only D1 Auth, Session, Isolation & Friendbot API", () => {
     );
     assert.equal(replayRes.status, 401);
   });
+
+  it("enforces cross-device persistence, vault labels CRUD, Wallet A/B isolation, and logout-all", async () => {
+    // 0. Unauthenticated requests to /api/labels and /api/auth/logout-all return 401
+    for (const [method, path] of [
+      ["GET", "/api/labels"],
+      ["PUT", "/api/labels"],
+      ["DELETE", "/api/labels?targetAddress=CCDMCIULKIZPFNHTOLA554GTU56ABUO2LQ75SXLJO3B6B52TYUHGFAE6"],
+      ["POST", "/api/auth/logout-all"],
+    ] as const) {
+      const r = await handleApiRequest(
+        new Request(`${ORIGIN}${path}`, { method, headers: { Origin: ORIGIN } }),
+        { DB: db }
+      );
+      assert.equal(r.status, 401, `${method} ${path} must require auth`);
+    }
+
+    // Helper to sign in an existing Ed25519 keypair on a brand-new device (zero cookies)
+    async function signInExistingWallet(kp: CryptoKeyPair, walletAddress: string) {
+      const chRes = await handleApiRequest(
+        new Request(`${ORIGIN}/api/auth/challenge`, {
+          method: "POST",
+          headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+          body: JSON.stringify({ walletAddress }),
+        }),
+        { DB: db }
+      );
+      assert.equal(chRes.status, 200);
+      const { nonce, message } = (await chRes.json()) as { nonce: string; message: string };
+      const prefixed = new TextEncoder().encode("Stellar Signed Message:\n" + message);
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", prefixed));
+      const sigBytes = new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, kp.privateKey, hash));
+      let bin = "";
+      for (let i = 0; i < sigBytes.length; i++) bin += String.fromCharCode(sigBytes[i]!);
+      const signature = btoa(bin);
+      const vRes = await handleApiRequest(
+        new Request(`${ORIGIN}/api/auth/verify`, {
+          method: "POST",
+          headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+          body: JSON.stringify({ walletAddress, nonce, signature }),
+        }),
+        { DB: db }
+      );
+      assert.equal(vRes.status, 200);
+      const cookie = extractCookie(vRes, "cairn_session");
+      assert.ok(cookie);
+      const body = (await vRes.json()) as { authenticated: boolean; account: { theme: string; walletAddress: string } };
+      return { cookie: cookie!, body };
+    }
+
+    const VAULT_A = "CCDMCIULKIZPFNHTOLA554GTU56ABUO2LQ75SXLJO3B6B52TYUHGFAE6";
+
+    // 1. Wallet A signs in on Device 1
+    const kpA = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+    const pubA = new Uint8Array(await crypto.subtle.exportKey("raw", kpA.publicKey));
+    const addrA = encodeStellarPublicKey(pubA);
+    const dev1 = await signInExistingWallet(kpA, addrA);
+
+    // Set theme to light on Device 1
+    const prefRes = await handleApiRequest(
+      new Request(`${ORIGIN}/api/preferences`, {
+        method: "PATCH",
+        headers: { Origin: ORIGIN, Cookie: dev1.cookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ theme: "light" }),
+      }),
+      { DB: db }
+    );
+    assert.equal(prefRes.status, 200);
+
+    // Create label "Payroll" + note on Device 1
+    const createRes = await handleApiRequest(
+      new Request(`${ORIGIN}/api/labels`, {
+        method: "PUT",
+        headers: { Origin: ORIGIN, Cookie: dev1.cookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ targetAddress: VAULT_A, label: "Payroll", note: "Monthly staff payouts" }),
+      }),
+      { DB: db }
+    );
+    assert.equal(createRes.status, 200);
+
+    // Edit label to "Main Payroll" on Device 1
+    const editRes = await handleApiRequest(
+      new Request(`${ORIGIN}/api/labels`, {
+        method: "PUT",
+        headers: { Origin: ORIGIN, Cookie: dev1.cookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ targetAddress: VAULT_A, label: "Main Payroll", note: "Updated Q4 reserve" }),
+      }),
+      { DB: db }
+    );
+    assert.equal(editRes.status, 200);
+    const editData = (await editRes.json()) as { labels: Array<{ target_address: string; label: string; note: string }> };
+    assert.equal(editData.labels.length, 1);
+    assert.equal(editData.labels[0]!.label, "Main Payroll");
+    assert.equal(editData.labels[0]!.note, "Updated Q4 reserve");
+
+    // 2. Wallet A signs in on Device 2 (fresh browser, zero cookies!) -> both theme & label persist!
+    const dev2 = await signInExistingWallet(kpA, addrA);
+    assert.equal(dev2.body.account.theme, "light", "Device 2 must receive Wallet A saved light theme on sign-in");
+
+    const me2 = await handleApiRequest(
+      new Request(`${ORIGIN}/api/auth/me`, { headers: { Origin: ORIGIN, Cookie: dev2.cookie } }),
+      { DB: db }
+    );
+    const me2Data = (await me2.json()) as { authenticated: boolean; account: { theme: string } };
+    assert.equal(me2Data.authenticated, true);
+    assert.equal(me2Data.account.theme, "light");
+
+    const lbl2 = await handleApiRequest(
+      new Request(`${ORIGIN}/api/labels`, { headers: { Origin: ORIGIN, Cookie: dev2.cookie } }),
+      { DB: db }
+    );
+    const lbl2Data = (await lbl2.json()) as { labels: Array<{ target_address: string; label: string; note: string }> };
+    assert.equal(lbl2Data.labels.length, 1);
+    assert.equal(lbl2Data.labels[0]!.label, "Main Payroll");
+
+    // 3. Wallet B signs in -> zero Wallet A labels, zero theme bleed, cannot delete or overwrite Wallet A's label
+    const walletB = await signInFreshWallet(db);
+    const cookieB = extractCookie(walletB.verRes, "cairn_session")!;
+    assert.ok(cookieB);
+    const meB = await handleApiRequest(
+      new Request(`${ORIGIN}/api/auth/me`, { headers: { Origin: ORIGIN, Cookie: cookieB } }),
+      { DB: db }
+    );
+    const meBData = (await meB.json()) as { authenticated: boolean; account: { theme: string } };
+    assert.equal(meBData.account.theme, "dark", "Wallet B must not inherit Wallet A theme");
+
+    const lblB = await handleApiRequest(
+      new Request(`${ORIGIN}/api/labels`, { headers: { Origin: ORIGIN, Cookie: cookieB } }),
+      { DB: db }
+    );
+    const lblBData = (await lblB.json()) as { labels: unknown[] };
+    assert.equal(lblBData.labels.length, 0, "Wallet B must see 0 Wallet A labels");
+
+    const attackDel = await handleApiRequest(
+      new Request(`${ORIGIN}/api/labels?targetAddress=${VAULT_A}`, {
+        method: "DELETE",
+        headers: { Origin: ORIGIN, Cookie: cookieB },
+      }),
+      { DB: db }
+    );
+    assert.equal(attackDel.status, 404, "Wallet B cannot delete Wallet A label");
+
+    // Wallet B writing its own label for VAULT_A must stay isolated from Wallet A
+    const putB = await handleApiRequest(
+      new Request(`${ORIGIN}/api/labels`, {
+        method: "PUT",
+        headers: { Origin: ORIGIN, Cookie: cookieB, "Content-Type": "application/json" },
+        body: JSON.stringify({ targetAddress: VAULT_A, label: "Wallet B Vault", note: "" }),
+      }),
+      { DB: db }
+    );
+    assert.equal(putB.status, 200);
+
+    // Wallet A still sees "Main Payroll" untouched
+    const verifyAStill = await handleApiRequest(
+      new Request(`${ORIGIN}/api/labels`, { headers: { Origin: ORIGIN, Cookie: dev2.cookie } }),
+      { DB: db }
+    );
+    const verifyAData = (await verifyAStill.json()) as { labels: Array<{ label: string }> };
+    assert.equal(verifyAData.labels[0]!.label, "Main Payroll");
+
+    // 4. Wallet A deletes label on Device 1 -> confirmed gone on Device 2 too
+    const delA = await handleApiRequest(
+      new Request(`${ORIGIN}/api/labels?targetAddress=${VAULT_A}`, {
+        method: "DELETE",
+        headers: { Origin: ORIGIN, Cookie: dev1.cookie },
+      }),
+      { DB: db }
+    );
+    assert.equal(delA.status, 200);
+
+    const lbl2AfterDel = await handleApiRequest(
+      new Request(`${ORIGIN}/api/labels`, { headers: { Origin: ORIGIN, Cookie: dev2.cookie } }),
+      { DB: db }
+    );
+    const lbl2AfterDelData = (await lbl2AfterDel.json()) as { labels: unknown[] };
+    assert.equal(lbl2AfterDelData.labels.length, 0);
+
+    // 5. Wallet A calls POST /api/auth/logout-all from Device 1 -> BOTH Device 1 AND Device 2 are immediately revoked!
+    const logoutAllRes = await handleApiRequest(
+      new Request(`${ORIGIN}/api/auth/logout-all`, {
+        method: "POST",
+        headers: { Origin: ORIGIN, Cookie: dev1.cookie },
+      }),
+      { DB: db }
+    );
+    assert.equal(logoutAllRes.status, 200);
+    const logoutAllBody = (await logoutAllRes.json()) as { ok: boolean; revokedCount: number };
+    assert.equal(logoutAllBody.ok, true);
+    assert.ok(logoutAllBody.revokedCount >= 2, "Must revoke both device 1 and device 2 sessions");
+
+    for (const cookie of [dev1.cookie, dev2.cookie]) {
+      const checkLbl = await handleApiRequest(
+        new Request(`${ORIGIN}/api/labels`, { headers: { Origin: ORIGIN, Cookie: cookie } }),
+        { DB: db }
+      );
+      assert.equal(checkLbl.status, 401, "Revoked session must return 401");
+      const checkMe = await handleApiRequest(
+        new Request(`${ORIGIN}/api/auth/me`, { headers: { Origin: ORIGIN, Cookie: cookie } }),
+        { DB: db }
+      );
+      const checkMeBody = (await checkMe.json()) as { authenticated: boolean };
+      assert.equal(checkMeBody.authenticated, false);
+    }
+  });
 });

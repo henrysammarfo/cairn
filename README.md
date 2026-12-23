@@ -20,6 +20,10 @@ All IDs and hashes come from [`deployments/testnet.manifest.json`](deployments/t
 | `cairn-lien` (v2) | Pledge contract after the upgrade: adds max loan-to-value and legal document hash | [`CBEX3I…O5DF`](https://stellar.expert/explorer/testnet/contract/CBEX3I5AY7S34WL2QZRAJDJYG7CRPPK4TA4QSNTFIK3CVPNR5PGKO5DF) | [`b33cf43b…d20c`](https://stellar.expert/explorer/testnet/tx/b33cf43b3558157321af8f32a1d6359ac44ad7825d162fb1d13ded87815dd20c) |
 | Vault B (`cairn-account`) | Second vault, used to prove an approval for one vault cannot be replayed on another | [`CD7CPN…LO5Z`](https://stellar.expert/explorer/testnet/contract/CD7CPNC5TLT3W3SFSDM6ZMEPTW2IN2BIKTWCAHK4RBRLA5A3EOQXLO5Z) | [`e876d6c3…4bea`](https://stellar.expert/explorer/testnet/tx/e876d6c373ee8c6fe182ea3524301b97f09f3f36dcc40ed983f9a39c56184bea) |
 
+### Live reconciled Testnet treasury totals
+
+Reads live from Stellar Testnet RPC across Vault A (`CCDMCI…FAE6`), Vault B (`CD7CPN…LO5Z`), and the Borrower Treasury (`GBHDI2…QMFCJS`): **1,200,000 RWA** total, **500,000 RWA** locked as collateral (42% — Lien #1: `400,000`, Lien #2: `100,000`), and **700,000 RWA** free to spend.
+
 ### Upgrade from v1 to v2
 
 One `factory.upgrade_fleet` transaction upgraded Vault A and the pledge contract from v1 to v2. Pledge #1, created before the upgrade, stayed readable, and pledge #2 was created afterwards on v2.
@@ -68,14 +72,14 @@ cd cairn
 # 1. Contracts: build and run the Rust tests
 rustup target add wasm32v1-none
 cargo build --target wasm32v1-none --release   # or: stellar contract build (stellar-cli 30.x)
-cargo test --workspace
+cargo test --workspace                        # 50/50 Rust tests
 
 # 2. SDK, type checks, and static verifiers
 pnpm install
 pnpm typecheck
-pnpm test            # SDK tests
-pnpm test:api        # Cloudflare D1 sessions, HttpOnly cookie, CSRF, and isolation tests
-pnpm verify          # static contract and WASM-hash checks
+pnpm test            # 12/12 SDK tests
+pnpm test:api        # 7/7 Cloudflare D1 auth, SEP-0010 fallback, cross-device sync, labels & isolation tests
+pnpm verify          # 19 static contract and WASM-hash checks
 
 # 3. Re-check the recorded Testnet proofs (read-only, public RPC)
 pnpm verify:testnet
@@ -96,13 +100,13 @@ What the live commands prove:
 - `pnpm verify:testnet` reads the live ledger and checks every contract, the v1 to v2 upgrade, and the 7 blocked attacks listed above.
 - `pnpm e2e:live` sends new transactions every time it runs and prints each fresh transaction hash and ledger number with a `stellar.expert` link. Nothing is replayed from saved responses.
 
-In the browser, [cairn-c8q.pages.dev/app](https://cairn-c8q.pages.dev/app) reads live Testnet state with no login. To send your own transactions, click **Connect wallet** to connect **Varial (formerly Freighter)**, xBull, Albedo, Rabet, LOBSTR, or any compatible Stellar wallet on Testnet (powered by memory-only `@stellar-wallets-kit/core` + `@stellar-wallets-kit/modules`), click **Get 10,000 test XLM**, and approve each transaction in your wallet. Balances, pledges, and vault state always come from Stellar Testnet, never from the database. Cloudflare D1 only stores sign-in sessions (as SHA-256 hashes), single-use sign-in challenges, theme preference, and the hashes of transactions you submitted.
+In the browser, [cairn-c8q.pages.dev/app](https://cairn-c8q.pages.dev/app) reads live Testnet state with no login. To send your own transactions, click **Connect wallet** to connect **Varial (formerly Freighter)**, xBull, Albedo, Rabet, LOBSTR, or any compatible Stellar wallet on Testnet (powered by memory-only `@stellar-wallets-kit/core` + `@stellar-wallets-kit/modules`), click **Get 10,000 test XLM**, and approve each transaction in your wallet. Balances, pledges, and vault state always come from Stellar Testnet, never from the database. Sign-in supports both **SEP-0043 `signMessage`** and an automatic **SEP-0010 sequence-`0` `ManageData("cairn_auth", nonce)` `signTransaction` fallback** so Albedo and every Stellar wallet work seamlessly. Cloudflare D1 only stores sign-in sessions (as SHA-256 hashes, with one-click sign-out across all devices), single-use sign-in challenges, cross-device theme preference, personal per-wallet vault labels & notes, and the hashes of transactions you submitted (exportable as CSV).
 
 Notes:
 
 - `pnpm verify` fails if a contract forgets to extend its storage lifetime (TTL), if a muxed address is read the wrong way, if a delegated approval is not pinned to exact contract code, or if a built `.wasm` file no longer matches the hash in the manifest.
 - `cargo build --target wasm32v1-none --release` needs no Stellar CLI. If you rebuild with a different compiler version, the `.wasm` hashes can differ from the manifest. The deployed on-chain hashes are listed in the manifest.
-- The repo is private until submission, so cloning needs access. Once public, the clone command above works for anyone.
+- Anti-clone policy: `henrysammarfo/cairn` stays **Private** until ~1 hour before the Tuesday, Dec 29, 2026 (20:00 UTC) submission deadline. Once flipped public for judging, the clone command above works for anyone.
 - To deploy your own copy to Testnet, use your own Testnet key funded by Friendbot. The repo does not ship deploy keys.
 
 ## What's new in 2026 (Protocol 30)
@@ -149,7 +153,7 @@ cairn-factory ── upgrades (CAP-85) ──> cairn-account  (vault: roles, lim
 | `contracts/` | Soroban contracts (Rust, `soroban-sdk 30.0.0`) |
 | `packages/sdk/` | `@cairn/sdk`: code-pin helpers, delegated calls, error decoding, attack helpers |
 | `apps/web/` | React web app plus Cloudflare Pages Functions (`/api/*`) backed by D1 for sessions only |
-| `db/schema.sql` | D1 schema: `accounts`, `sessions`, `auth_challenges`, `saved_txs` |
+| `db/schema.sql` | D1 schema: `accounts`, `sessions`, `auth_challenges`, `saved_txs`, `vault_labels` |
 | `docs/mintlify/` | Mintlify documentation source (`docs.json` + `.mdx`) |
 | `deployments/testnet.manifest.json` | Live Testnet contract IDs, WASM hashes, and transaction hashes |
 | `scripts/verify-testnet.mjs` | Read-only live Testnet verifier |
