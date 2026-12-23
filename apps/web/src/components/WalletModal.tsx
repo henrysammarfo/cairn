@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "./Icons";
 import { useWallet } from "../lib/wallet";
 import { shortHash } from "../data/testnet";
+import { useToast } from "./Toast";
 
 export function WalletModal() {
   const {
@@ -18,6 +19,7 @@ export function WalletModal() {
     disconnect,
   } = useWallet();
   const [copied, setCopied] = useState(false);
+  const { push } = useToast();
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -35,7 +37,7 @@ export function WalletModal() {
 
   if (!modalOpen) return null;
 
-  const detectedCount = wallets.filter((w) => w.isAvailable).length;
+  const detectedCount = wallets.filter((w) => w.presence === "extension").length;
 
   const copyAddress = async () => {
     if (!account) return;
@@ -64,7 +66,7 @@ export function WalletModal() {
                 : detecting
                   ? "Checking installed Stellar wallets…"
                   : detectedCount > 0
-                    ? `${detectedCount} installed wallet${detectedCount === 1 ? "" : "s"} detected in your browser.`
+                    ? `${detectedCount} installed extension${detectedCount === 1 ? "" : "s"} detected in your browser.`
                     : "Choose any Stellar wallet to sign in and run live actions."}
             </p>
           </div>
@@ -93,7 +95,9 @@ export function WalletModal() {
               <button type="button" className="btn ghost sm" onClick={closeModal}>
                 Done
               </button>
-              <button type="button" className="btn bad sm" onClick={() => void disconnect()}>
+              <button type="button" className="btn bad sm" onClick={() => {
+                  void disconnect().then(() => push("info", "Wallet disconnected."));
+                }}>
                 <Icon name="logOut" size={14} />
                 <span>Disconnect</span>
               </button>
@@ -112,11 +116,15 @@ export function WalletModal() {
               {wallets.map((w) => {
                 const isBusy = connectingId === w.id;
                 return (
-                  <div key={w.id} className={`wallet-row ${w.isAvailable ? "is-detected" : ""}`}>
+                  <div key={w.id} className={`wallet-row ${w.presence === "extension" ? "is-detected" : ""}`}>
                     <button
                       type="button"
                       className="wallet-row-btn"
-                      onClick={() => void connect(w.id)}
+                      onClick={() => {
+                          void connect(w.id).then((res) => {
+                            if (res) push("ok", `Signed in with ${w.name}.`);
+                          });
+                        }}
                       disabled={Boolean(connectingId)}
                     >
                       <span className="wallet-avatar" aria-hidden="true">
@@ -133,14 +141,16 @@ export function WalletModal() {
                       <span className="wallet-status">
                         {isBusy ? (
                           <span className="pill">Connecting…</span>
-                        ) : w.isAvailable ? (
+                        ) : w.presence === "extension" ? (
                           <span className="pill accent">Detected</span>
+                        ) : w.presence === "web" ? (
+                          <span className="pill wallet-web-pill">Web</span>
                         ) : (
-                          <span className="wallet-kind">{w.kind === "web" ? "Web" : "Install"}</span>
+                          <span className="wallet-kind">Install</span>
                         )}
                       </span>
                     </button>
-                    {!w.isAvailable && (
+                    {(w.presence === "none") && (
                       <a
                         href={w.url}
                         target="_blank"
@@ -158,9 +168,12 @@ export function WalletModal() {
             </div>
 
             <div className="modal-foot">
-              <span className="modal-foot-note">
-                Zero browser storage. Your keys stay in your wallet.
-              </span>
+              <div className="modal-foot-notes">
+                <span className="modal-foot-note">
+                  No extension? Use Albedo in your browser. AI agents &amp; terminals: run <code>pnpm e2e:live</code>.
+                </span>
+                <span className="modal-foot-note modal-foot-sub">Zero browser storage. Your keys stay in your wallet.</span>
+              </div>
               <button
                 type="button"
                 className="btn ghost xs"

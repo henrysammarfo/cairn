@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { CairnLogo } from "../components/Logo";
 import { Icon, type IconName } from "../components/Icons";
 import { SlideDrawer } from "../components/SlideDrawer";
+import { useToast, plainError } from "../components/Toast";
 import { api, type SavedTxRecord, type Theme } from "../lib/api";
 import { useWallet } from "../lib/wallet";
 import {
@@ -60,31 +61,25 @@ export function AppWorkspace({
   const [myVaultId, setMyVaultId] = useState<string | null>(null);
   const [myVaultFrozen, setMyVaultFrozen] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [liveChecks, setLiveChecks] = useState<Record<number, LiveAttackCheckResult>>({});
   const [checkingId, setCheckingId] = useState<number | null>(null);
 
-  const notify = useCallback((kind: "ok" | "err", text: string) => {
-    setToast({ kind, text });
-  }, []);
+  const { push } = useToast();
+  const notify = (kind: "ok" | "err", text: string) => push(kind, text);
 
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 5000);
-    return () => clearTimeout(t);
-  }, [toast]);
-
-  const loadNetwork = useCallback(async () => {
+  const loadNetwork = useCallback(async (): Promise<boolean> => {
     setLoading(true);
     setLoadError(null);
     try {
       const data = await fetchLiveTestnetSnapshot();
       setSnapshot(data);
+      return true;
     } catch (e: any) {
-      setLoadError(e?.message || "Could not load live Stellar Testnet data.");
+      setLoadError(plainError(e, "Could not load live data from Stellar Testnet. Please try again."));
     } finally {
       setLoading(false);
     }
+    return false;
   }, []);
 
   useEffect(() => {
@@ -113,6 +108,7 @@ export function AppWorkspace({
 
   const requireWallet = (): string | null => {
     if (!account) {
+      push("info", "Connect a wallet first to sign this action on Stellar Testnet.");
       openModal();
       return null;
     }
@@ -125,10 +121,10 @@ export function AppWorkspace({
     setBusyAction("faucet");
     try {
       const res = await api.faucet(addr);
-      notify("ok", res.alreadyFunded ? "Your wallet already has test XLM on Stellar Testnet." : "10,000 test XLM sent to your wallet.");
+      notify("ok", res.alreadyFunded ? "Your wallet already has test XLM on Stellar Testnet." : "Added 10,000 test XLM to your wallet.");
       await loadAccountData(addr);
     } catch (e: any) {
-      notify("err", e?.message || "Could not request free test funds right now.");
+      notify("err", plainError(e, "Could not request free test funds right now."));
     } finally {
       setBusyAction(null);
     }
@@ -146,7 +142,7 @@ export function AppWorkspace({
       notify("ok", `Live vault created on Stellar Testnet (${shortHash(res.txHash, 6, 4)}).`);
       await Promise.all([loadAccountData(addr), loadNetwork()]);
     } catch (e: any) {
-      notify("err", e?.message || "Could not create vault.");
+      notify("err", plainError(e, "Could not create vault."));
     } finally {
       setBusyAction(null);
     }
@@ -163,7 +159,7 @@ export function AppWorkspace({
       notify("ok", `Helper access reset on-chain (${shortHash(res.txHash, 6, 4)}).`);
       await Promise.all([loadAccountData(addr), loadNetwork()]);
     } catch (e: any) {
-      notify("err", e?.message || "Could not reset helper access. Create your own vault first to sign owner actions.");
+      notify("err", plainError(e, "Could not reset helper access. Create your own vault first to sign owner actions."));
     } finally {
       setBusyAction(null);
     }
@@ -182,7 +178,7 @@ export function AppWorkspace({
       notify("ok", `Vault ${nextFrozen ? "paused" : "resumed"} on-chain (${shortHash(res.txHash, 6, 4)}).`);
       await Promise.all([loadAccountData(addr), loadNetwork()]);
     } catch (e: any) {
-      notify("err", e?.message || "Could not update vault status. Create your own vault first to sign owner actions.");
+      notify("err", plainError(e, "Could not update vault status. Create your own vault first to sign owner actions."));
     } finally {
       setBusyAction(null);
     }
@@ -195,7 +191,7 @@ export function AppWorkspace({
       setLiveChecks((prev) => ({ ...prev, [attackId]: res }));
       notify("ok", `Check #${attackId} verified live on ledger ${res.ledger?.toLocaleString() || "latest"}.`);
     } catch (e: any) {
-      notify("err", e?.message || "Could not verify attack transaction.");
+      notify("err", plainError(e, "Could not verify attack transaction."));
     } finally {
       setCheckingId(null);
     }
@@ -345,7 +341,11 @@ export function AppWorkspace({
             <button
               type="button"
               className="icon-btn"
-              onClick={() => void loadNetwork()}
+              onClick={() => {
+                void loadNetwork().then((ok) => {
+                  if (ok) push("ok", "Live balances refreshed from Stellar Testnet.");
+                });
+              }}
               aria-label="Refresh live balances"
               title="Refresh live balances"
             >
@@ -368,16 +368,6 @@ export function AppWorkspace({
         </header>
 
         <main className="app-content">
-          {toast && (
-            <div className={`app-toast is-${toast.kind}`} role="status">
-              <Icon name={toast.kind === "ok" ? "checkCircle" : "alertCircle"} size={16} />
-              <span>{toast.text}</span>
-              <button type="button" className="app-toast-close" onClick={() => setToast(null)} aria-label="Dismiss">
-                <Icon name="x" size={14} />
-              </button>
-            </div>
-          )}
-
           {loadError && (
             <div className="app-alert">
               <Icon name="alertTriangle" size={16} />
@@ -446,7 +436,12 @@ export function AppWorkspace({
                 <section className="app-card">
                   <div className="app-card-head">
                     <h2>Locked vs. free share</h2>
-                    <span className="pill accent">Live on-chain</span>
+                    <span className="app-card-pills">
+                      {snapshot && (
+                        <span className="pill ledger-chip mono tabular">Ledger {snapshot.latestLedger.toLocaleString()}</span>
+                      )}
+                      <span className="pill accent">Live on-chain</span>
+                    </span>
                   </div>
                   <div className="calc-bar" style={{ marginTop: 14 }}>
                     <div className="calc-bar-locked" style={{ width: `${Math.max(lockedPct, 4)}%` }} />
@@ -803,7 +798,9 @@ export function AppWorkspace({
                       <Icon name="plus" size={14} />
                       <span>{busyAction === "faucet" ? "Sending…" : "Get 10,000 test XLM"}</span>
                     </button>
-                    <button type="button" className="btn bad sm" onClick={() => void disconnect()}>
+                    <button type="button" className="btn bad sm" onClick={() => {
+                    void disconnect().then(() => push("info", "Wallet disconnected."));
+                  }}>
                       <Icon name="logOut" size={14} />
                       <span>Disconnect</span>
                     </button>

@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api, readThemeCookie, writeThemeCookie, type Theme } from "./lib/api";
 import { WalletProvider } from "./lib/wallet";
 import { WalletModal } from "./components/WalletModal";
+import { ToastProvider } from "./components/Toast";
 import { LandingPage } from "./pages/LandingPage";
 import { AppWorkspace } from "./pages/AppWorkspace";
 import { DocsPortal } from "./pages/DocsPortal";
@@ -39,6 +40,7 @@ export function App() {
   };
 
   return (
+    <ToastProvider>
     <WalletProvider>
       <ScrollToTop />
       <WalletModal />
@@ -57,6 +59,7 @@ export function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </WalletProvider>
+    </ToastProvider>
   );
 }
 

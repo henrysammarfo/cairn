@@ -18,6 +18,7 @@ import { KleverModule, KLEVER_ID } from "@stellar-wallets-kit/modules/wallets/kl
 import { OneKeyModule, ONEKEY_ID } from "@stellar-wallets-kit/modules/wallets/onekey";
 import { BitgetModule, BITGET_WALLET_ID } from "@stellar-wallets-kit/modules/wallets/bitget";
 import { api, type AccountInfo } from "./api";
+import { plainError } from "../components/Toast";
 
 export interface DetectedWallet {
   id: string;
@@ -27,6 +28,8 @@ export interface DetectedWallet {
   icon: string;
   isAvailable: boolean;
   kind: "extension" | "web" | "mobile";
+  /** Honest badge: "extension" only when a browser extension is really injected. */
+  presence: "extension" | "web" | "none";
 }
 
 interface WalletMeta {
@@ -87,6 +90,42 @@ export function getWalletKit(): Kit {
   return kitInstance;
 }
 
+/**
+ * Returns true only when a real browser-extension provider is injected.
+ * Web/PWA signers (Albedo, HOT, Scopuly, and xBull's web popup) report
+ * isAvailable = true even when nothing is installed, so they must not be
+ * counted as installed extensions.
+ */
+export function hasInjectedExtension(id: string): boolean {
+  if (typeof window === "undefined") return false;
+  const w = window as unknown as Record<string, any>;
+  switch (id) {
+    case VARIAL_ID:
+      return false; // decided from the kit's own availability check below
+    case XBULL_ID:
+      return Boolean(w.xBullSDK);
+    case RABET_ID:
+      return Boolean(w.rabet);
+    case HANA_ID:
+      return Boolean(w.hanaWallet?.stellar);
+    case KLEVER_ID:
+      return Boolean(w.kleverWallet?.stellar);
+    case ONEKEY_ID:
+      return Boolean(w.$onekey?.stellar);
+    case BITGET_WALLET_ID:
+      return Boolean(w.bitkeep?.stellar);
+    case SCOPULY_ID:
+      return w.scopuly?.isScopuly === true && w.scopuly?.platform === "extension";
+    case LOBSTR_ID:
+      // LOBSTR signs through its own web flow / mobile app; treat as web unless proven injected.
+      return false;
+    default:
+      return false;
+  }
+}
+
+const WEB_SIGNERS = new Set<string>([ALBEDO_ID, HOTWALLET_ID, SCOPULY_ID, XBULL_ID]);
+
 export async function detectInstalledWallets(): Promise<DetectedWallet[]> {
   const kit = getWalletKit();
   let supported: ISupportedWallet[] = [];
@@ -107,14 +146,21 @@ export async function detectInstalledWallets(): Promise<DetectedWallet[]> {
       icon: found?.icon || "",
       isAvailable: Boolean(found?.isAvailable),
       kind: meta.kind,
+      presence: "none" as DetectedWallet["presence"],
     };
   });
 
+  for (const item of list) {
+    if (WEB_SIGNERS.has(item.id)) {
+      item.presence = hasInjectedExtension(item.id) ? "extension" : "web";
+    } else if (item.isAvailable || hasInjectedExtension(item.id)) {
+      item.presence = "extension";
+    }
+  }
+
   // Sort detected wallets first while keeping Varial at top when equal
-  return list.sort((a, b) => {
-    if (a.isAvailable !== b.isAvailable) return a.isAvailable ? -1 : 1;
-    return 0;
-  });
+  const rank = (w: DetectedWallet) => (w.presence === "extension" ? 0 : w.presence === "web" ? 1 : 2);
+  return list.sort((a, b) => rank(a) - rank(b));
 }
 
 export function getWalletDisplayName(walletId: string | null | undefined): string {
@@ -218,7 +264,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [account, setAccount] = useState<AccountInfo | null>(null);
   const [walletId, setWalletId] = useState<string | null>(null);
   const [wallets, setWallets] = useState<DetectedWallet[]>(() =>
-    WALLET_CATALOG.map((m) => ({ ...m, icon: "", isAvailable: false }))
+    WALLET_CATALOG.map((m) => ({ ...m, icon: "", isAvailable: false, presence: "none" as const }))
   );
   const [detecting, setDetecting] = useState(false);
   const [connectingId, setConnectingId] = useState<string | null>(null);
@@ -273,7 +319,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       setModalOpen(false);
       return res.account;
     } catch (e: any) {
-      setError(e?.message || "Could not connect to that wallet. Make sure it is unlocked and set to Stellar Testnet.");
+      setError(
+        plainError(
+          e,
+          "Could not connect to that wallet. Make sure it is unlocked and set to Stellar Testnet."
+        )
+      );
       return null;
     } finally {
       setConnectingId(null);

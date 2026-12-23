@@ -160,8 +160,8 @@ export function LandingPage({
               </div>
               <div className="hero-meta">
                 <span>Works with Varial (formerly Freighter), xBull, Albedo &amp; more</span>
-                <span className="hero-meta-sep" aria-hidden="true">·</span>
-                <span>Zero fake balances</span>
+                
+                <span className="hero-meta-second">Zero fake balances</span>
               </div>
             </div>
 

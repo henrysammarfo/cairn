@@ -3,8 +3,6 @@ import { Link, NavLink } from "react-router-dom";
 import { CairnLogo } from "./Logo";
 import { Icon } from "./Icons";
 import { SlideDrawer } from "./SlideDrawer";
-import { useWallet } from "../lib/wallet";
-import { shortHash } from "../data/testnet";
 import type { Theme } from "../lib/api";
 
 export function SiteNav({
@@ -16,7 +14,6 @@ export function SiteNav({
 }) {
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const { account, walletName, openModal } = useWallet();
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -60,18 +57,6 @@ export function SiteNav({
               <Icon name={theme === "dark" ? "sun" : "moon"} size={17} />
             </button>
 
-            <button
-              type="button"
-              className="btn ghost sm nav-wallet-btn"
-              onClick={openModal}
-            >
-              <Icon name="wallet" size={14} />
-              <span>
-                {account
-                  ? shortHash(account.walletAddress, 4, 4)
-                  : "Connect wallet"}
-              </span>
-            </button>
 
             <Link to="/app" className="btn pri sm nav-open-btn">
               Open app
@@ -102,22 +87,6 @@ export function SiteNav({
         }
         footerSlot={
           <div className="drawer-foot-stack">
-            <button
-              type="button"
-              className="btn ghost"
-              style={{ width: "100%" }}
-              onClick={() => {
-                setDrawerOpen(false);
-                openModal();
-              }}
-            >
-              <Icon name="wallet" size={15} />
-              <span>
-                {account
-                  ? `${walletName || "Wallet"} · ${shortHash(account.walletAddress, 4, 4)}`
-                  : "Connect wallet"}
-              </span>
-            </button>
             <Link
               to="/app"
               className="btn pri"
