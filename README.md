@@ -2,7 +2,7 @@
 
 **Cairn lets a company lock only part of its tokenized treasury as collateral, keep the rest free to use, and let staff or payout bots act only within limits the owner sets.**
 
-Live web app: not deployed yet. The site is built and ready for Cloudflare Pages (`apps/web/dist`). This README will link it once it is live and checked. The contracts are live on **Stellar Testnet (Protocol 30)**, and every claim below links to a public explorer page.
+**Live web app:** [cairn-c8q.pages.dev](https://cairn-c8q.pages.dev) (deployed on Cloudflare Pages; `/`, `/architecture`, `/app`, `/app/audit`, `/docs`, and `/favicon.svg` verified HTTP 200). The contracts are live on **Stellar Testnet (Protocol 30)**, and every claim below links to a public explorer page.
 
 ## Live Stellar Testnet proof (Protocol 30)
 
