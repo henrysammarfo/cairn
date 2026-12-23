@@ -2954,3 +2954,25 @@ html.light ::-webkit-scrollbar-thumb:hover {
   border-top: 1px solid var(--line);
   margin: 18px 0;
 }
+
+/* Stage 6 visual fix: crisp 2-col stacked key/value grid */
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+.kv-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.kv-grid > div > span {
+  font-size: 12px;
+  color: var(--mut);
+}
+.kv-grid > div > strong {
+  font-size: 14px;
+  color: var(--ink);
+  word-break: break-word;
+}
