@@ -1,13 +1,33 @@
 # Grok Bot Handoff — Cairn & Standing Build Playbook
 
-Last updated: **2026-12-23 (Africa/Accra, UTC+0)**  
+Last updated: **2026-12-24 (Africa/Accra, UTC+0)**  
 Purpose: Zero-secret, self-contained handoff so any fresh Grok Bot account can clone `henrysammarfo/cairn` and pick up immediately without restarting or losing any rule.
 
 > **Security:** This file intentionally contains **no** private keys, tokens, passwords, recovery codes, or personal contact details. Authenticate GitHub/SSH/Stellar keys separately on the new account.
 
 ---
 
-## 1. Current State Snapshot (Pick Up Here)
+## 0. Current State (Dec 24, 2026) - Pick Up Here
+
+> Sections 1, 5, and 6 below are history from Day 1 and Day 2. Where they disagree with this section, this section wins.
+
+- **Latest commit on `main` (Private repo `henrysammarfo/cairn`):** `1f31e24a889a9816688aaadee1d3b7dbf6571999` (Stage 7). Local clone `/workspace/cairn` matches `origin/main` (checked Dec 24, 2026, 08:28 GMT).
+- **Live app:** https://cairn-c8q.pages.dev (Cloudflare Pages project `cairn`, production deployment `9bfe9c9b-9d2a-4462-8b59-1471d4384ff9`, bundle `assets/index-CMCduHFG.js`, D1 binding `cairn-db` intact). On Dec 24, 2026 at 08:28 GMT, `/`, `/app`, `/docs`, `/security`, `/privacy`, `/terms`, `/api/health`, and `/api/chain/status` all returned HTTP 200, and `/api/chain/status` reported Stellar Testnet on Protocol 30 at ledger 6,415,445.
+- **Commit history after Day 2:** `d16de35` Day 3 README + fixes; `7bf08f1` live URL in README; `e793fe4` Day 4 D1 auth/RPC backend, 12-section landing, legal pages, Mintlify docs, live E2E; `a50369d` Day 5 pre-submission polish; `78c0e21` v3 multi-wallet auto-detection (Varial + Stellar Wallets Kit V3), slide-over drawers, SVG/Mermaid diagrams, 360-1920px responsiveness; `dfc092a` Stage 3A single Open app CTA; `87dafee` Stage 3C SEP-0010 sign-in fallback; `418fe97` Stage 4 cross-device D1 persistence, vault labels, CSV export, logout-all; `7910df3` Stage 5 mobile breadcrumb, on-chain vs off-chain labels, vault restore across devices; `13bc6d2` + `07ea876` Stage 6 full on-chain vault, team, payout, upgrade, and loan controls in `/app/vaults`; `1f31e24` Stage 7 Safari/iOS blank-screen hardening and lazy routes.
+- **Checks recorded at Stage 6/7:** 50/50 Rust, 17/17 SDK, 8/8 API, 19 static checks, 4/4 live `pnpm e2e:live`, 10/10 live Testnet smoke transactions.
+- **Decisions locked:** Logo Option A (Stacked Stones) and the v2 UI approved by Henry. Pollar is kept out of the build. The Dec 22 Testnet rent spike is not a design driver. Marketing navbar uses only **Open app**; `/app` is readable without a wallet, and actions without a wallet prompt connect.
+- **DoraHacks Build card:** https://dorahacks.io/build/56185 (draft, not submitted for review). Submission packet with all copy, proof links, and checklist: `/workspace/cairn-submission-packet.md` (on the original box). Cover image: `/workspace/cairn-v3-qa/cairn-dorahacks-cover.png`.
+- **Didit KYC:** required only for the prize payee after winning (within 14 days of notice); it does not block submission.
+- **Only remaining steps (all need Henry's explicit approval):**
+  1. Keep the repo Private until about 1 hour before the deadline.
+  2. Flip `henrysammarfo/cairn` Private to Public right before submitting.
+  3. Submit for Review on DoraHacks before **Tue Dec 29, 2026, 20:00 UTC** (target Mon Dec 28).
+- **Friend blueprint (separate lane, delivered Dec 23, 23:40 GMT):** `/workspace/stellar-full-orbit-friend-blueprint.md`. Nothing pending.
+- **Next hackathon after Cairn:** Henry has not chosen yet.
+
+---
+
+## 1. Day 1 State Snapshot (History)
 
 - **Product:** **Cairn** (replaces working title `ClearVault`; zero collision verified).
 - **Hackathon:** **Stellar Hacks: Full Orbit** (`$10,000` XLM; `$3,000 / $2,000 / $1,250 / $1,000 / $750` + `5×$400`).
@@ -54,6 +74,13 @@ Purpose: Zero-secret, self-contained handoff so any fresh Grok Bot account can c
 7. **Full Orbit README / demo video:** Judges are NOT watching ~1,000 demo videos — prioritize a skip-proof, plain, verifiable `README.md`, clean clone-and-run sandbox, and live Testnet proofs over heavy video effort.
 8. **Respect repo privacy:** Keep `henrysammarfo/cairn` **Private** until final submission.
 9. **Time zone:** `Africa/Accra` (UTC+0 / GMT).
+10. **No localStorage for auth, wallets, sessions, or app state:** use secure server-side sessions (HttpOnly cookies); balances, settings, and progress must survive sign-out/sign-in and match across devices.
+11. **100% live:** no mock, seeded, or simulated balances or transactions; every action, RPC read, API call, and E2E test runs live on-chain.
+12. **Owner approval gate:** Henry personally reviews and approves the final logo and final UI before they lock. Logos and icons must be professional and never AI-looking.
+13. **Responsiveness and wallets:** elite responsiveness at 360-390px phones, 768px tablets, laptops, and 80/100/125% zoom; smooth slide-over side drawer (never a vertical dropdown hamburger); multi-wallet auto-detection (Stellar Wallets Kit V3 + Varial, formerly Freighter).
+14. **Full QA before done:** QA in a real browser as first-timer, average user, pro user, technical OG, and off-path tester, including wallet connect/sign/sign-out, and fix every bug. Landing pages need full crafted sections plus marketing, privacy, terms, and docs pages; core actions must be fully wired.
+15. **Focus:** do not inflate minor side issues into priorities.
+16. **Continuity:** keep rules, skills, and progress in this transferable handoff so another Grok Bot account can continue without Henry restating instructions.
 
 ---
 
