@@ -1,8 +1,34 @@
 # Cairn
 
-**Cairn lets a company lock only part of its tokenized treasury as collateral, keep the rest free to use, and let staff or payout bots act only within limits the owner sets.**
+**Cairn runs a company's tokenized treasury as one loop inside a single Protocol 30 vault: it locks only the pledged slice as collateral and keeps the rest free, lets staff and payout bots spend only within limits the owner sets (CAP-71), and upgrades every vault and pledge contract at once (CAP-85/86) while pledges made before the upgrade stay readable.**
+
+A standalone pledge registry only records which shares are locked. Cairn also controls who can spend the free balance, and it carries existing pledges through a v1 → v2 fleet upgrade without migration breakage.
 
 **Live web app:** [cairn-c8q.pages.dev](https://cairn-c8q.pages.dev) (deployed on Cloudflare Pages). The contracts are live on **Stellar Testnet (Protocol 30)**, and every claim below links to a public explorer page.
+
+## 5-minute judge check (no wallet needed)
+
+1. **Open the live app:** [cairn-c8q.pages.dev](https://cairn-c8q.pages.dev). [Open the app](https://cairn-c8q.pages.dev/app) reads live Testnet state with no login. The [security page](https://cairn-c8q.pages.dev/security) lists the proofs.
+2. **Locked vs free:** live reads show **1,200,000 RWA** total, **500,000 RWA** locked as collateral (Lien #1: `400,000`, Lien #2: `100,000`), and **700,000 RWA** free to spend. Details: [treasury totals](#live-reconciled-testnet-treasury-totals).
+3. **7 attacks rejected on-chain:** [different vault](https://stellar.expert/explorer/testnet/tx/2f3d012652ffe734f769473e7259f9fff70128d6791c6e731ae9446b2725a23b) · [after revocation](https://stellar.expert/explorer/testnet/tx/e14b359402c185ec991ade6e292203581bc4c9176ca6539fe06e66a7b022786f) · [past the limit](https://stellar.expert/explorer/testnet/tx/3b233b0a7dfe426775f4ec2123a5b3fe63b6751d567228d49d1bcc904e338cfe) · [move locked shares](https://stellar.expert/explorer/testnet/tx/5afbf99f8fbab20ca22f32e34fff334a67219c4cc9b97993ce8c934e493b432b) · [unapproved buyer](https://stellar.expert/explorer/testnet/tx/9b3af447ba70e54c1dcafe262c3d0f00ae8b1420d21913f92ae21819f9bdf387) · [stale price](https://stellar.expert/explorer/testnet/tx/b83d551c0d99c14e24c5055e9862977136bfc817b0c12be8b52aef1ff09105fc) · [old approval after upgrade](https://stellar.expert/explorer/testnet/tx/002c88f13c7da7546ef1a40522dca6df38520ffca8c5dec61671b049277eea16). Full table: [7 attacks blocked](#7-attacks-blocked-on-chain).
+4. **v1 → v2 fleet upgrade:** [Pledge #1 created on v1](https://stellar.expert/explorer/testnet/tx/9f81abc26ed38cc724f7a6c7e2ec80ed0863462a214ded03b48919eb49572f79) · [fleet upgrade](https://stellar.expert/explorer/testnet/tx/a23e32d9ed0b41a6d90467f84a51479189ea9caaac87fb0311ad01a6d9b05aa4) · [Pledge #2 created on v2](https://stellar.expert/explorer/testnet/tx/0e1378e142f2349a6cd810818aa7e5fd5577a9678f13c0ac3dda0384e6448baa). Pledge #1 stayed readable after the upgrade. Details: [upgrade from v1 to v2](#upgrade-from-v1-to-v2).
+5. **Re-check it yourself** (no keys, no paid services, no real money):
+
+```bash
+pnpm install
+pnpm verify:testnet   # read-only live check of contracts, the v1 → v2 upgrade, and the 7 attacks
+pnpm e2e:live         # fresh Friendbot wallet, new vault, epoch bump, 7/7 attacks rejected
+```
+
+## What is proven, and what is not
+
+| Tier | Claim |
+|---|---|
+| `VERIFIED-LIVE` | On Stellar Testnet (Protocol 30): the deployed contracts, the live locked-vs-free totals, the 7 rejected attacks, and the v1 → v2 fleet upgrade that kept Pledge #1 readable. Each links to a public explorer page below, and `pnpm verify:testnet` re-checks them against the live RPC. |
+| `TESTNET-CUSTOM` | `cairn-rwa-token` is Cairn's own Testnet RWA token, and its price is set by the token admin. It is **not** installed as a module on an existing mainnet SEP-57 issuer token. Everything here runs on Stellar Testnet with free test funds. |
+| `NOT-CLAIMED` | No mainnet deployment, no real customer funds, and no existing users, partners, or revenue. Confidential settlement is only an interface stub and is not implemented. |
+
+**From scratch:** Cairn was built 100% from scratch after Stellar Hacks: Full Orbit opened on Dec 14, 2026. No pre-hackathon code was reused, and there was no prior Instaward.
 
 ## Live Stellar Testnet proof (Protocol 30)
 
@@ -164,11 +190,10 @@ More detail:
 - Documentation: [cairn-c8q.pages.dev/docs](https://cairn-c8q.pages.dev/docs)
 - Design spec: [`docs/UI_UX_V2_SPEC.md`](docs/UI_UX_V2_SPEC.md)
 - Business model and SCF roadmap: [`docs/BUSINESS_MODEL_AND_SCF_ROADMAP.md`](docs/BUSINESS_MODEL_AND_SCF_ROADMAP.md)
-- Handoff notes: [`docs/GROKBOT_HANDOFF.md`](docs/GROKBOT_HANDOFF.md)
 
 ## Original work and disclosures
 
-- Built from scratch for **Stellar Hacks: Full Orbit** (December 2026) on `soroban-sdk 30.0.0`. No prior code was reused.
+- Built 100% from scratch after **Stellar Hacks: Full Orbit** opened on Dec 14, 2026, on `soroban-sdk 30.0.0`. No pre-hackathon code was reused, and there was no prior Instaward.
 - Open-source tools used as-is: Soroban SDK 30.0.0, Stellar CLI 30.x, `@stellar/stellar-sdk`, React 19, Vite, TypeScript, Lucide-style monoline icons, and Cloudflare Pages with Pages Functions and D1. Multi-wallet auto-detection uses `@stellar-wallets-kit/core` + `@stellar-wallets-kit/modules` + `@stellar/varial-sdk` (supporting Varial [formerly Freighter], xBull, Albedo, Rabet, LOBSTR, Hana, Scopuly, HOT Wallet, Klever, OneKey, and Bitget) in memory-only mode with zero `localStorage`.
 - The partial-freeze, identity-check, and price-feed logic in `cairn-rwa-token` is written in-house instead of using the OpenZeppelin Stellar contracts, because the latest OpenZeppelin Stellar crates (`stellar-tokens` / `stellar-access` 0.8.0) target `soroban-sdk ^28`.
 - Confidential settlement (ERC-7984) is only a Phase 2 interface stub (`contracts/interfaces/src/confidential_adapter.rs`). It is not implemented.
