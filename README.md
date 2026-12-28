@@ -103,8 +103,8 @@ cargo test --workspace                        # 50/50 Rust tests
 # 2. SDK, type checks, and static verifiers
 pnpm install
 pnpm typecheck
-pnpm test            # 12/12 SDK tests
-pnpm test:api        # 7/7 Cloudflare D1 auth, SEP-0010 fallback, cross-device sync, labels & isolation tests
+pnpm test            # 17/17 SDK tests
+pnpm test:api        # 8/8 Cloudflare D1 auth, SEP-0010 fallback, cross-device sync, labels & isolation tests
 pnpm verify          # 19 static contract and WASM-hash checks
 
 # 3. Re-check the recorded Testnet proofs (read-only, public RPC)
