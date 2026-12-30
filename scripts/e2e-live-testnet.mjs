@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
+import { getHistoricalTransaction } from "./historical-transaction.mjs";
 
 const reqSdk = createRequire(new URL("../packages/sdk/package.json", import.meta.url));
 const {
@@ -103,8 +104,8 @@ console.log(`      tx: https://stellar.expert/explorer/testnet/tx/${bump.hash}`)
 // 4. Verify all 7 adversarial attacks FAILED live on Soroban Testnet RPC
 let verifiedAttacks = 0;
 for (const atk of manifest.attacks) {
-  const tx = await server.getTransaction(atk.tx);
-  if (tx.status !== "FAILED") throw new Error(`Expected FAILED for attack #${atk.id}, got ${tx.status}`);
+  const tx = await getHistoricalTransaction(atk.tx, (hash) => server.getTransaction(hash));
+  if (tx.status !== "FAILED" || tx.ledger !== atk.ledger) throw new Error(`Expected FAILED for attack #${atk.id}, got ${tx.status}`);
   verifiedAttacks++;
 }
 console.log(`[4/4] Verified ${verifiedAttacks}/7 live adversarial attacks FAILED on-chain as designed.`);

@@ -393,13 +393,30 @@ export async function verifyAttackLiveOnRpc(attackId: number): Promise<LiveAttac
     throw new Error(`Attack #${attackId} not found in Testnet manifest`);
   }
   const t0 = performance.now();
-  const tx = await server.getTransaction(attack.tx);
+  const recent = await server.getTransaction(attack.tx);
+  let status: string = recent.status;
+  let ledger: number | null = "ledger" in recent && typeof recent.ledger === "number" ? recent.ledger : null;
+  if (status === "NOT_FOUND") {
+    const res = await fetch(`${TESTNET_HORIZON_URL}/transactions/${encodeURIComponent(attack.tx)}`);
+    if (res.ok) {
+      const history = (await res.json()) as { hash?: string; successful?: boolean; ledger?: number };
+      if (history.hash === attack.tx && typeof history.successful === "boolean" && typeof history.ledger === "number") {
+        status = history.successful ? "SUCCESS" : "FAILED";
+        ledger = history.ledger;
+      }
+    } else if (res.status !== 404) {
+      throw new Error(`Could not read the transaction history (HTTP ${res.status}).`);
+    }
+  }
+  if (status !== "FAILED" || ledger !== attack.ledger || attack.blocked !== true) {
+    throw new Error(`Could not confirm that attack #${attack.id} was blocked on the recorded ledger.`);
+  }
   const latencyMs = Math.round(performance.now() - t0);
   return {
     attackId: attack.id,
     txHash: attack.tx,
-    status: tx.status,
-    ledger: "ledger" in tx && typeof tx.ledger === "number" ? tx.ledger : attack.ledger ?? null,
+    status,
+    ledger,
     expectedErrorCode: attack.contractErrorCode ?? 0,
     verifiedLiveAt: new Date().toISOString(),
     latencyMs,

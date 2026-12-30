@@ -74,7 +74,7 @@ Each attack was sent to Testnet and rejected by the contract. On Stellar, a reje
 | 6 | Liquidate using an outdated price | Blocked | `#9` | 6,404,980 | [`b83d551c…05fc`](https://stellar.expert/explorer/testnet/tx/b83d551c0d99c14e24c5055e9862977136bfc817b0c12be8b52aef1ff09105fc) |
 | 7 | Use an old approval after the code was upgraded | Blocked | `#15` | 6,404,928 | [`002c88f1…ea16`](https://stellar.expert/explorer/testnet/tx/002c88f13c7da7546ef1a40522dca6df38520ffca8c5dec61671b049277eea16) |
 
-`pnpm verify:testnet` re-checks all of this against the live Testnet RPC. It confirms the network is on Protocol 30, that all deploy transactions and the upgrade succeeded, and that all 7 attack transactions failed in the recorded ledgers.
+`pnpm verify:testnet` re-checks all of this against the live Testnet RPC. It confirms the network is on Protocol 30, that all deploy transactions and the upgrade succeeded, and that all 7 attack transactions failed in the recorded ledgers. Older transactions that the RPC no longer keeps are read live from free Stellar Testnet Horizon.
 
 ## Live links
 
