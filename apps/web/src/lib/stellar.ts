@@ -170,6 +170,7 @@ export async function readVaultSnapshotById(
   label = "Your Vault"
 ): Promise<LiveVaultSnapshot> {
   const rwaId = TESTNET_MANIFEST.contracts.rwaToken?.id!;
+  const complianceId = TESTNET_MANIFEST.contracts.rwaCompliance?.id || rwaId;
   const addrVal = new Address(vaultId).toScVal();
   const [version, config, wasmHashRaw, total, frozen, unfrozen, verified] = await Promise.all([
     simulateReadOnly<number>(vaultId, "version"),
@@ -178,7 +179,7 @@ export async function readVaultSnapshotById(
     simulateReadOnly<bigint>(rwaId, "balance", [addrVal]),
     simulateReadOnly<bigint>(rwaId, "frozen_balance", [addrVal]),
     simulateReadOnly<bigint>(rwaId, "unfrozen_balance", [addrVal]),
-    simulateReadOnly<boolean>(rwaId, "is_verified", [addrVal]),
+    simulateReadOnly<boolean>(complianceId, "is_verified", [addrVal]),
   ]);
 
   return {
@@ -247,6 +248,8 @@ function mapLienRecord(id: number, rec: Record<string, unknown>): LiveLienItem {
 
 export async function fetchLiveTestnetSnapshot(): Promise<LiveTestnetSnapshot> {
   const rwaId = TESTNET_MANIFEST.contracts.rwaToken?.id!;
+  const complianceId = TESTNET_MANIFEST.contracts.rwaCompliance?.id || rwaId;
+  const oracleId = TESTNET_MANIFEST.contracts.oracleAdapter?.id || rwaId;
   const vaultAId = TESTNET_MANIFEST.contracts.account?.id!;
   const vaultBId = TESTNET_MANIFEST.lifecycleTxs?.accountB!;
   const lienId = TESTNET_MANIFEST.contracts.lien?.id!;
@@ -272,8 +275,8 @@ export async function fetchLiveTestnetSnapshot(): Promise<LiveTestnetSnapshot> {
     simulateReadOnly<number>(lienId, "version"),
     simulateReadOnly<Record<string, unknown>>(lienId, "config"),
     simulateReadOnly<unknown>(lienId, "wasm_hash"),
-    simulateReadOnly<{ price?: bigint; timestamp?: bigint }>(rwaId, "get_price"),
-    simulateReadOnly<bigint>(rwaId, "max_oracle_age"),
+    simulateReadOnly<{ price?: bigint; timestamp?: bigint }>(oracleId, "get_price"),
+    simulateReadOnly<bigint>(oracleId, "max_oracle_age"),
     readVaultSnapshotById(vaultAId, "Vault A (Upgraded v2)"),
     readVaultSnapshotById(vaultBId, "Vault B (Fleet peer)"),
     simulateReadOnly<Record<string, unknown>>(lienId, "get_lien", [nativeToScVal(1n, { type: "u64" })]),
@@ -313,7 +316,7 @@ export async function fetchLiveTestnetSnapshot(): Promise<LiveTestnetSnapshot> {
       simulateReadOnly<bigint>(rwaId, "balance", [bAddrVal]),
       simulateReadOnly<bigint>(rwaId, "frozen_balance", [bAddrVal]),
       simulateReadOnly<bigint>(rwaId, "unfrozen_balance", [bAddrVal]),
-      simulateReadOnly<boolean>(rwaId, "is_verified", [bAddrVal]),
+      simulateReadOnly<boolean>(complianceId, "is_verified", [bAddrVal]),
     ]);
     borrowerAccount = {
       id: primaryBorrower,
@@ -355,6 +358,7 @@ export async function fetchLiveTestnetSnapshot(): Promise<LiveTestnetSnapshot> {
 
 export async function fetchLiveWalletSnapshot(walletAddress: string): Promise<LiveWalletSnapshot> {
   const rwaId = TESTNET_MANIFEST.contracts.rwaToken?.id!;
+  const complianceId = TESTNET_MANIFEST.contracts.rwaCompliance?.id || rwaId;
   const addrVal = new Address(walletAddress).toScVal();
 
   const [horizonRes, total, frozen, unfrozen, verified] = await Promise.all([
@@ -362,7 +366,7 @@ export async function fetchLiveWalletSnapshot(walletAddress: string): Promise<Li
     simulateReadOnly<bigint>(rwaId, "balance", [addrVal]),
     simulateReadOnly<bigint>(rwaId, "frozen_balance", [addrVal]),
     simulateReadOnly<bigint>(rwaId, "unfrozen_balance", [addrVal]),
-    simulateReadOnly<boolean>(rwaId, "is_verified", [addrVal]),
+    simulateReadOnly<boolean>(complianceId, "is_verified", [addrVal]),
   ]);
 
   let xlmBalance: string | null = null;

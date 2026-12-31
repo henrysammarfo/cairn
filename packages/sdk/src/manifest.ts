@@ -13,12 +13,20 @@ export interface TestnetManifest {
   deployed: boolean;
   deployedAt: string | null;
   contracts: {
+    rwaCompliance?: ManifestContractSlot;
     rwaToken: ManifestContractSlot;
+    oracleAdapter?: ManifestContractSlot;
     account: ManifestContractSlot;
     accountV2: ManifestContractSlot;
     lienV1: ManifestContractSlot;
     lien: ManifestContractSlot;
     factory: ManifestContractSlot;
+  };
+  reflectorOracle?: {
+    id: string;
+    network: string;
+    asset: string;
+    standard: string;
   };
   wasm: {
     builtAt: string | null;

@@ -215,7 +215,7 @@ export const DOC_PAGES: DocPage[] = [
         type: "code",
         lang: "rust",
         title: "Core unfrozen balance invariant",
-        code: "let unfrozen = total_balance.checked_sub(frozen_balance).unwrap_or(0);\nif amount > unfrozen {\n    return Err(ContractError::InsufficientUnfrozenBalance); // #4\n}",
+        code: "// OpenZeppelin stellar-tokens v0.9.0-rc.2 RWA (SEP-57) native partial freeze:\nlet free = RWA::get_free_tokens(e, from);\nif amount > free {\n    panic_with_error!(e, RWAError::InsufficientFreeTokens); // #303\n}",
       },
       {
         type: "callout",
@@ -410,7 +410,7 @@ export const DOC_PAGES: DocPage[] = [
         type: "table",
         headers: ["Code", "Symbol", "Trigger condition"],
         rows: [
-          { cells: ["#4", "UnknownDelegate / InsufficientUnfrozenBalance", "Cross-account replay or moving frozen collateral"] },
+          { cells: ["#4 / #303", "UnknownDelegate (#4) / OZ RWA InsufficientFreeTokens (#303)", "Cross-account replay (#4) or moving frozen OZ SEP-57 collateral (#303)"] },
           { cells: ["#5", "EpochRevoked", "Delegate call signed under an invalidated epoch"] },
           { cells: ["#7", "LiquidatorNotVerified", "Liquidation attempt from a non-KYC address"] },
           { cells: ["#9", "OraclePriceStale", "Price feed timestamp outside freshness window"] },

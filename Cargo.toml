@@ -2,7 +2,9 @@
 resolver = "2"
 members = [
   "contracts/interfaces",
+  "contracts/cairn-rwa-compliance",
   "contracts/cairn-rwa-token",
+  "contracts/cairn-oracle-adapter",
   "contracts/cairn-account",
   "contracts/cairn-account-v2",
   "contracts/cairn-lien-v1",
@@ -17,6 +19,10 @@ rust-version = "1.91"
 
 [workspace.dependencies]
 soroban-sdk = { version = "=30.0.0", default-features = false }
+stellar-tokens = { git = "https://github.com/OpenZeppelin/stellar-contracts", tag = "v0.9.0-rc.2", default-features = false }
+stellar-access = { git = "https://github.com/OpenZeppelin/stellar-contracts", tag = "v0.9.0-rc.2", default-features = false }
+stellar-contract-utils = { git = "https://github.com/OpenZeppelin/stellar-contracts", tag = "v0.9.0-rc.2", default-features = false }
+stellar-macros = { git = "https://github.com/OpenZeppelin/stellar-contracts", tag = "v0.9.0-rc.2" }
 cairn-interfaces = { path = "contracts/interfaces" }
 
 [profile.release]

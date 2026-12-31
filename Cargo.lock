@@ -267,6 +267,7 @@ name = "cairn-account"
 version = "0.1.0"
 dependencies = [
  "cairn-interfaces",
+ "cairn-rwa-compliance",
  "cairn-rwa-token",
  "soroban-sdk",
 ]
@@ -287,6 +288,8 @@ dependencies = [
  "cairn-interfaces",
  "cairn-lien",
  "cairn-lien-v1",
+ "cairn-oracle-adapter",
+ "cairn-rwa-compliance",
  "cairn-rwa-token",
  "soroban-sdk",
 ]
@@ -300,9 +303,11 @@ dependencies = [
 
 [[package]]
 name = "cairn-lien"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cairn-interfaces",
+ "cairn-oracle-adapter",
+ "cairn-rwa-compliance",
  "cairn-rwa-token",
  "soroban-sdk",
 ]
@@ -312,16 +317,40 @@ name = "cairn-lien-v1"
 version = "0.1.0"
 dependencies = [
  "cairn-interfaces",
+ "cairn-oracle-adapter",
+ "cairn-rwa-compliance",
  "cairn-rwa-token",
  "soroban-sdk",
 ]
 
 [[package]]
-name = "cairn-rwa-token"
+name = "cairn-oracle-adapter"
 version = "0.1.0"
 dependencies = [
  "cairn-interfaces",
  "soroban-sdk",
+]
+
+[[package]]
+name = "cairn-rwa-compliance"
+version = "0.1.0"
+dependencies = [
+ "cairn-interfaces",
+ "soroban-sdk",
+ "stellar-tokens",
+]
+
+[[package]]
+name = "cairn-rwa-token"
+version = "0.2.0"
+dependencies = [
+ "cairn-interfaces",
+ "cairn-rwa-compliance",
+ "soroban-sdk",
+ "stellar-access",
+ "stellar-contract-utils",
+ "stellar-macros",
+ "stellar-tokens",
 ]
 
 [[package]]
@@ -1955,6 +1984,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "stellar-access"
+version = "0.8.0"
+source = "git+https://github.com/OpenZeppelin/stellar-contracts?tag=v0.9.0-rc.2#e330dec8ca6091cb837e7ce86ac49cf4e006f4b7"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "stellar-contract-utils"
+version = "0.8.0"
+source = "git+https://github.com/OpenZeppelin/stellar-contracts?tag=v0.9.0-rc.2#e330dec8ca6091cb837e7ce86ac49cf4e006f4b7"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "stellar-governance"
+version = "0.8.0"
+source = "git+https://github.com/OpenZeppelin/stellar-contracts?tag=v0.9.0-rc.2#e330dec8ca6091cb837e7ce86ac49cf4e006f4b7"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "stellar-macros"
+version = "0.8.0"
+source = "git+https://github.com/OpenZeppelin/stellar-contracts?tag=v0.9.0-rc.2#e330dec8ca6091cb837e7ce86ac49cf4e006f4b7"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "stellar-strkey"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1964,6 +2027,16 @@ dependencies = [
  "data-encoding",
  "heapless",
  "zeroize",
+]
+
+[[package]]
+name = "stellar-tokens"
+version = "0.8.0"
+source = "git+https://github.com/OpenZeppelin/stellar-contracts?tag=v0.9.0-rc.2#e330dec8ca6091cb837e7ce86ac49cf4e006f4b7"
+dependencies = [
+ "soroban-sdk",
+ "stellar-contract-utils",
+ "stellar-governance",
 ]
 
 [[package]]

@@ -70,4 +70,4 @@ if (failures > 0) {
   process.exit(1);
 }
 
-console.log("PASS: All 6 contracts, CAP-85/86 upgrade, and all 7 blocked attacks verified live on Stellar Testnet.");
+console.log(`PASS: All ${Object.keys(manifest.contracts).length} contracts, CAP-85/86 upgrade, and all 7 blocked attacks verified live on Stellar Testnet.`);

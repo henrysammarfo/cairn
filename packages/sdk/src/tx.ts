@@ -395,6 +395,10 @@ const PLAIN_TOKEN_ERRORS: Record<number, string> = {
   5: "Not enough RWA tokens in this wallet.",
   7: "Only the loan contract can lock or unlock collateral.",
   9: "The price feed is out of date right now.",
+  300: "Not enough RWA tokens in this wallet.",
+  302: "This wallet is frozen on the RWA token.",
+  303: "Not enough unlocked RWA tokens — some shares are locked for active loans.",
+  304: "This wallet is not KYC-verified for RWA transfers.",
 };
 
 const PLAIN_FACTORY_ERRORS: Record<number, string> = {

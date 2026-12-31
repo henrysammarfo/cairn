@@ -57,10 +57,11 @@ pub trait OracleInterface {
     fn require_fresh_price(env: Env) -> OracleQuote;
 }
 
+/// OpenZeppelin stellar-tokens v0.9.0-rc.2 RWAToken native partial-freeze interface.
 #[contractclient(name = "FreezeClient")]
 pub trait FreezeInterface {
-    fn freeze_partial(env: Env, holder: Address, amount: i128);
-    fn unfreeze_partial(env: Env, holder: Address, amount: i128);
+    fn freeze_partial_tokens(env: Env, user_address: Address, amount: i128, operator: Address);
+    fn unfreeze_partial_tokens(env: Env, user_address: Address, amount: i128, operator: Address);
 }
 
 #[contract]
@@ -134,10 +135,14 @@ fn ltv_bps(env: &Env, borrowed: i128, collateral: i128, price: i128) -> u32 {
     if collateral <= 0 || price <= 0 {
         panic_with_error!(env, Error::InvalidAmount);
     }
+    // price is normalized to 7 decimals (10_000_000 = $1.00) by CairnOracleAdapter (Reflector SEP-40)
     let collateral_value = match collateral.checked_mul(price) {
-        Some(v) => v,
+        Some(v) => v / 10_000_000,
         None => panic_with_error!(env, Error::Overflow),
     };
+    if collateral_value <= 0 {
+        panic_with_error!(env, Error::InvalidAmount);
+    }
     let scaled = match borrowed.checked_mul(10_000) {
         Some(v) => v,
         None => panic_with_error!(env, Error::Overflow),
@@ -219,7 +224,7 @@ impl CairnLienV1 {
         let quote = OracleClient::new(&env, &config.oracle).require_fresh_price();
         let _ = ltv_bps(&env, borrowed_amount, collateral_amount, quote.price);
 
-        FreezeClient::new(&env, &config.token).freeze_partial(&borrower, &collateral_amount);
+        FreezeClient::new(&env, &config.token).freeze_partial_tokens(&borrower, &collateral_amount, &env.current_contract_address());
 
         let id: u64 = env.storage().instance().get(&DataKey::NextId).unwrap_or(1);
         let next = match id.checked_add(1) {
@@ -252,7 +257,7 @@ impl CairnLienV1 {
         if lien.borrower != borrower || lien.status != LIEN_ACTIVE {
             panic_with_error!(&env, Error::LienNotActive);
         }
-        FreezeClient::new(&env, &config.token).unfreeze_partial(&borrower, &lien.frozen_amount);
+        FreezeClient::new(&env, &config.token).unfreeze_partial_tokens(&borrower, &lien.frozen_amount, &env.current_contract_address());
         lien.status = LIEN_REPAID;
         lien.frozen_amount = 0;
         save_lien(&env, &lien);
@@ -285,7 +290,7 @@ impl CairnLienV1 {
             panic_with_error!(&env, Error::LoanHealthy);
         }
         FreezeClient::new(&env, &config.token)
-            .unfreeze_partial(&lien.borrower, &lien.frozen_amount);
+            .unfreeze_partial_tokens(&lien.borrower, &lien.frozen_amount, &env.current_contract_address());
         lien.status = LIEN_LIQUIDATED;
         lien.frozen_amount = 0;
         save_lien(&env, &lien);

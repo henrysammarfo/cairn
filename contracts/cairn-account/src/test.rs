@@ -46,6 +46,8 @@ impl CustomAccountInterface for DelegateAccount {
 struct World {
     env: Env,
     admin: Address,
+    token_admin: Address,
+    compliance: Address,
     token: Address,
     vault: Address,
     client: CairnAccountClient<'static>,
@@ -67,15 +69,29 @@ fn setup() -> World {
     let admin = Address::generate(&env);
     let factory = Address::generate(&env);
     let token_admin = Address::generate(&env);
-    let token = env.register(cairn_rwa_token::CairnRwaToken, (token_admin, 300u64));
+    let compliance = env.register(cairn_rwa_compliance::CairnRwaCompliance, (&token_admin,));
+    let comp_client = cairn_rwa_compliance::CairnRwaComplianceClient::new(&env, &compliance);
+    let token = env.register(
+        cairn_rwa_token::CairnRwaToken,
+        (
+            soroban_sdk::String::from_str(&env, "Cairn T-Bill RWA"),
+            soroban_sdk::String::from_str(&env, "CRWA"),
+            &token_admin,
+            &token_admin,
+            &compliance,
+            &compliance,
+        ),
+    );
     let vault = env.register(CairnAccount, (admin.clone(), factory, token.clone(), 1u32));
     let client = CairnAccountClient::new(&env, &vault);
     let delegate = env.register(DelegateAccount, ());
     let recipient = Address::generate(&env);
     let hash = client.wasm_hash();
 
+    comp_client.set_verified(&vault, &true);
+    comp_client.set_verified(&recipient, &true);
     let token_client = cairn_rwa_token::CairnRwaTokenClient::new(&env, &token);
-    token_client.mint(&vault, &10_000);
+    token_client.mint(&vault, &10_000, &token_admin);
     client.allow_recipient(&recipient, &true);
     client.set_role(
         &delegate,
@@ -93,6 +109,8 @@ fn setup() -> World {
     World {
         env,
         admin,
+        token_admin,
+        compliance,
         token,
         vault,
         client,
@@ -308,8 +326,10 @@ fn spoofed_muxed_address_blocked() {
     let spoofed = MuxedAddress::new(other, 7);
     assert_ne!(spoofed.address(), w.vault);
     let payer = Address::generate(&w.env);
+    let comp = cairn_rwa_compliance::CairnRwaComplianceClient::new(&w.env, &w.compliance);
+    comp.set_verified(&payer, &true);
     let token = cairn_rwa_token::CairnRwaTokenClient::new(&w.env, &w.token);
-    token.mint(&payer, &50);
+    token.mint(&payer, &50, &w.token_admin);
     w.client.route_dept(&payer, &spoofed, &50);
 }
 
@@ -322,8 +342,10 @@ fn valid_muxed_dept_route() {
     assert_eq!(muxed.address(), w.vault);
     assert_eq!(muxed.id(), Some(7));
     let payer = Address::generate(&w.env);
+    let comp = cairn_rwa_compliance::CairnRwaComplianceClient::new(&w.env, &w.compliance);
+    comp.set_verified(&payer, &true);
     let token = cairn_rwa_token::CairnRwaTokenClient::new(&w.env, &w.token);
-    token.mint(&payer, &50);
+    token.mint(&payer, &50, &w.token_admin);
     w.client.route_dept(&payer, &muxed, &50);
     assert_eq!(token.balance(&w.vault), 10_050);
 }
@@ -339,8 +361,10 @@ fn cross_account_replay_blocked() {
         (w.admin.clone(), factory, w.token.clone(), 1u32),
     );
     let client_b = CairnAccountClient::new(&w.env, &vault_b);
+    let comp = cairn_rwa_compliance::CairnRwaComplianceClient::new(&w.env, &w.compliance);
+    comp.set_verified(&vault_b, &true);
     let token = cairn_rwa_token::CairnRwaTokenClient::new(&w.env, &w.token);
-    token.mint(&vault_b, &1_000);
+    token.mint(&vault_b, &1_000, &w.token_admin);
     client_b.allow_recipient(&w.recipient, &true);
     client_b.set_role(
         &w.delegate,

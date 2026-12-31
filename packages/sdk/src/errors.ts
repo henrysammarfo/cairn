@@ -48,6 +48,11 @@ const TOKEN: Record<number, { name: string; message: string }> = {
   8: { name: "Overflow", message: "Checked arithmetic overflowed." },
   9: { name: "OraclePriceStale", message: "Oracle timestamp is missing or older than max age." },
   10: { name: "NegativePrice", message: "Oracle price must be greater than zero." },
+  300: { name: "InsufficientBalance", message: "OpenZeppelin RWA: holder balance is below the requested amount." },
+  301: { name: "LessThanZero", message: "OpenZeppelin RWA: amount must not be negative." },
+  302: { name: "AddressFrozen", message: "OpenZeppelin RWA: address is frozen." },
+  303: { name: "InsufficientFreeTokens", message: "OpenZeppelin RWA: transfer exceeds unfrozen balance (partial collateral lock)." },
+  304: { name: "IdentityVerificationFailed", message: "OpenZeppelin RWA: account is not KYC-verified." },
 };
 
 const LIEN: Record<number, { name: string; message: string }> = {

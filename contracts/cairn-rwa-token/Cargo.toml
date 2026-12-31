@@ -1,10 +1,9 @@
 [package]
 name = "cairn-rwa-token"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Cairn tTBILL SEP-41 token with OZ RWA-style partial-balance freeze, identity registry, and price oracle"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -12,7 +11,12 @@ doctest = false
 
 [dependencies]
 soroban-sdk = { workspace = true }
+stellar-tokens = { workspace = true }
+stellar-access = { workspace = true }
+stellar-contract-utils = { workspace = true }
+stellar-macros = { workspace = true }
 cairn-interfaces = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+cairn-rwa-compliance = { path = "../cairn-rwa-compliance" }

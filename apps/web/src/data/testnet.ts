@@ -35,6 +35,12 @@ export interface TestnetManifestData {
   deployed: boolean;
   deployedAt: string | null;
   contracts: Record<string, ContractSlot>;
+  reflectorOracle?: {
+    id: string;
+    network: string;
+    asset: string;
+    standard: string;
+  };
   wasm?: {
     builtAt: string | null;
     optimized: boolean;

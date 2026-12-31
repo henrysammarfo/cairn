@@ -15,7 +15,9 @@ export interface VerifyReport {
 }
 
 const CONTRACT_SOURCES = [
+  "contracts/cairn-rwa-compliance/src/lib.rs",
   "contracts/cairn-rwa-token/src/lib.rs",
+  "contracts/cairn-oracle-adapter/src/lib.rs",
   "contracts/cairn-account/src/contract.rs",
   "contracts/cairn-lien/src/lib.rs",
   "contracts/cairn-lien-v1/src/lib.rs",
@@ -23,7 +25,9 @@ const CONTRACT_SOURCES = [
 ] as const;
 
 const WASM_FILES = [
+  "cairn_rwa_compliance.wasm",
   "cairn_rwa_token.wasm",
+  "cairn_oracle_adapter.wasm",
   "cairn_account.wasm",
   "cairn_account_v2.wasm",
   "cairn_lien_v1.wasm",
@@ -201,7 +205,7 @@ function checkManifest(root: string): VerifyFinding[] {
         finding(
           true,
           "manifest",
-          "Manifest is deployed on Testnet with 6 verified contract IDs, 6 Wasm hashes, and 7 blocked attack tx hashes.",
+          `Manifest is deployed on Testnet with ${Object.keys(manifest.contracts).length} verified contract IDs, ${Object.keys(manifest.wasm.files).length} Wasm hashes, and ${manifest.attacks.length} blocked attack tx hashes.`,
         ),
       ];
     }

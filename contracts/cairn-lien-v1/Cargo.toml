@@ -4,7 +4,6 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Cairn partial-freeze lien vault schema v1"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -16,4 +15,6 @@ cairn-interfaces = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+cairn-rwa-compliance = { path = "../cairn-rwa-compliance" }
 cairn-rwa-token = { path = "../cairn-rwa-token" }
+cairn-oracle-adapter = { path = "../cairn-oracle-adapter" }

@@ -130,14 +130,18 @@ describe("read-only verifier", () => {
 
   it("fails closed when TTL extension is missing", () => {
     const root = mkdtempSync(join(tmpdir(), "cairn-verify-"));
+    mkdirSync(join(root, "contracts/cairn-rwa-compliance/src"), { recursive: true });
     mkdirSync(join(root, "contracts/cairn-rwa-token/src"), { recursive: true });
+    mkdirSync(join(root, "contracts/cairn-oracle-adapter/src"), { recursive: true });
     mkdirSync(join(root, "contracts/cairn-account/src"), { recursive: true });
     mkdirSync(join(root, "contracts/cairn-lien/src"), { recursive: true });
     mkdirSync(join(root, "contracts/cairn-lien-v1/src"), { recursive: true });
     mkdirSync(join(root, "contracts/cairn-factory/src"), { recursive: true });
     mkdirSync(join(root, "deployments"), { recursive: true });
     mkdirSync(join(root, "target/wasm32v1-none/release"), { recursive: true });
+    writeFileSync(join(root, "contracts/cairn-rwa-compliance/src/lib.rs"), "fn x() {}\n");
     writeFileSync(join(root, "contracts/cairn-rwa-token/src/lib.rs"), "fn x() {}\n");
+    writeFileSync(join(root, "contracts/cairn-oracle-adapter/src/lib.rs"), "fn x() {}\n");
     writeFileSync(
       join(root, "contracts/cairn-account/src/contract.rs"),
       "extend_ttl( UnpinnedDelegate expected_wasm_hash pub fn payout live != expected_wasm_hash beacon_epoch to_muxed.address() to_muxed.id()\n",
