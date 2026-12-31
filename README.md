@@ -123,7 +123,6 @@ pnpm build
 pnpm --filter @cairn/web preview   # open http://127.0.0.1:4173
 ```
 
-- Anti-clone policy: `henrysammarfo/cairn` stays **Private** until right before the **Fri Jan 1, 2027, 17:00 UTC (5:00 PM GMT)** extended submission deadline. Once flipped public for judging, the clone command above works for anyone.
 - Zero `localStorage` or `sessionStorage` is used for auth, wallets, sessions, or app state; sessions use server-side HttpOnly cookies backed by Cloudflare D1.
 
 ## Original work and disclosures
