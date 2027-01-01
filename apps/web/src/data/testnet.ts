@@ -58,7 +58,9 @@ export function txUrl(hash: string): string {
 }
 
 export function contractUrl(id: string): string {
-  return `https://stellar.expert/explorer/testnet/contract/${id}`;
+  // Account addresses (G...) live under /account/, contracts (C...) under /contract/.
+  const kind = id.startsWith("G") ? "account" : "contract";
+  return `https://stellar.expert/explorer/testnet/${kind}/${id}`;
 }
 
 export function accountUrl(addr: string): string {
